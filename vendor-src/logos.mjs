@@ -1,25 +1,34 @@
 // Builds hooks/logos.ts: official brand logos the mod draws without network access.
-// node vendor-src/logos.mjs <simple-icons package dir> <svg dir>
+// node vendor-src/logos.mjs <simple-icons package dir> <svg dir> [<lobehub icons dir>]
+// With the third argument it also writes logos/<first character>.json: the whole catalog
+// (every Simple Icons brand plus LobeHub's AI providers and models), read on demand.
 // - Simple Icons (CC0): one path in the brand color, 24x24.
 // - <svg dir>: full-color official SVGs (svgl) for brands Simple Icons does not carry,
 //   named <slug>-light.svg (the cache of the logos-oficiales skill).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const [si, svgDir] = process.argv.slice(2)
+const [si, svgDir, lobe] = process.argv.slice(2)
 const SIMPLE = `react vite typescript javascript python fastapi docker kubernetes postgresql supabase mongodb redis mysql sqlite
 nodedotjs nextdotjs vercel cloudflare github gitlab git githubactions n8n ollama anthropic claude googlegemini huggingface
 langchain googlecloud notion figma tailwindcss nginx grafana prometheus elasticsearch rabbitmq apachekafka linux ubuntu apple
 android sap hubspot odoo stripe whatsapp telegram gmail googledrive jira confluence linear zapier mistralai meta pandas numpy
 pytorch tensorflow scikitlearn jupyter streamlit flask django express deno bun rust go dotnet php html5 css svelte vuedotjs
-angular electron expo firebase terraform ansible proxmox tailscale wireguard sqlalchemy apacheairflow minio mermaid`.split(/\s+/)
+angular electron expo firebase terraform ansible proxmox tailscale wireguard sqlalchemy apacheairflow minio mermaid
+markdown googledocs googlesheets googleslides dropbox json libreoffice`.split(/\s+/)
 // svgl file slug -> logo name
 const SVGL = { openai: 'openai', azure: 'microsoftazure', amazonwebservices: 'amazonwebservices', microsoft: 'microsoft',
   microsoftteams: 'microsoftteams', outlook: 'microsoftoutlook', excel: 'microsoftexcel', sharepoint: 'microsoftsharepoint',
-  slack: 'slack', windows: 'windows', salesforce: 'salesforce', java: 'java', c: 'csharp' }
+  slack: 'slack', windows: 'windows', salesforce: 'salesforce', java: 'java', c: 'csharp',
+  microsoftword: 'microsoftword', microsoftpowerpoint: 'microsoftpowerpoint', microsoftaccess: 'microsoftaccess',
+  microsoftsqlserver: 'microsoftsqlserver', onedrive: 'microsoftonedrive', onenote: 'microsoftonenote',
+  visualstudiocode: 'visualstudiocode', pdf: 'pdf', acrobatreader: 'adobeacrobat' }
 const ALIAS = { aws: 'amazonwebservices', azure: 'microsoftazure', teams: 'microsoftteams', outlook: 'microsoftoutlook',
   excel: 'microsoftexcel', sharepoint: 'microsoftsharepoint', postgres: 'postgresql', node: 'nodedotjs', nodejs: 'nodedotjs', nextjs: 'nextdotjs',
-  vue: 'vuedotjs', vuejs: 'vuedotjs', html: 'html5', golang: 'go', claudecode: 'claude', gcp: 'googlecloud', gemini: 'googlegemini', k8s: 'kubernetes', kafka: 'apachekafka', airflow: 'apacheairflow' }
+  vue: 'vuedotjs', vuejs: 'vuedotjs', html: 'html5', golang: 'go', claudecode: 'claude', gcp: 'googlecloud', gemini: 'googlegemini', k8s: 'kubernetes', kafka: 'apachekafka', airflow: 'apacheairflow',
+  word: 'microsoftword', docx: 'microsoftword', powerpoint: 'microsoftpowerpoint', pptx: 'microsoftpowerpoint', xlsx: 'microsoftexcel',
+  access: 'microsoftaccess', sqlserver: 'microsoftsqlserver', mssql: 'microsoftsqlserver', onedrive: 'microsoftonedrive', onenote: 'microsoftonenote',
+  vscode: 'visualstudiocode', md: 'markdown', acrobat: 'adobeacrobat', adobeacrobatreader: 'adobeacrobat' }
 
 // Black or near-black marks vanish on dark themes: draw them in the mod's neutral gray.
 const INK = '#8a94a3'
@@ -57,18 +66,76 @@ export const LOGOS: Record<string, [viewBox: string, body: string]> = ${JSON.str
 
 export const ALIAS: Record<string, string> = ${JSON.stringify(ALIAS)}
 
+// Logos read from the catalog (logos/*.json) for the visual being drawn.
+export const EXTRA = new Map<string, [viewBox: string, body: string]>()
+
+// The two spellings a name is looked up by: "Node.js" as nodejs and as nodedotjs.
+export const logoKeys = (name: string | undefined): string[] => {
+  const n = (name ?? '').toLowerCase()
+  return [...new Set([n.replace(/[^a-z0-9]/g, ''), n.replace(/\\./g, 'dot').replace(/\\+/g, 'plus').replace(/[^a-z0-9]/g, '')])].filter(Boolean)
+}
+
 export const logoName = (name: string | undefined): string | undefined => {
-  const k = (name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
-  return LOGOS[k] ? k : ALIAS[k]
+  for (const k of logoKeys(name)) if (LOGOS[k] || EXTRA.has(k)) return k
+  for (const k of logoKeys(name)) if (ALIAS[k]) return ALIAS[k]
+  return undefined
 }
 
 // Nested <svg> so it can go inside a chart or stand alone as an icon.
 export const logoSvg = (name: string | undefined, size = 18, x?: number, y?: number): string | undefined => {
   const k = logoName(name)
-  const l = k && LOGOS[k]
+  const l = k && (LOGOS[k] ?? EXTRA.get(k))
   if (!l) return undefined
   const at = x === undefined ? 'xmlns="http://www.w3.org/2000/svg"' : \`x="\${x}" y="\${y ?? 0}"\`
   return \`<svg \${at} width="\${size}" height="\${size}" viewBox="\${l[0]}" preserveAspectRatio="xMidYMid meet">\${l[1]}</svg>\`
 }
 `)
 console.log(`${Object.keys(out).length} logos`)
+
+// ---------- The catalog ----------
+if (lobe) {
+  const cat = {}
+  const norm = t => t.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const put = (k, v) => { if (k && !out[k] && !ALIAS[k] && !(k in cat)) cat[k] = v }
+  // Inner markup only, no style: the drawing's own attributes carry the colors.
+  const inner = (svg, name) => {
+    const root = svg.match(/<svg\b[^>]*>/)[0]
+    const vb = root.match(/viewBox="([^"]+)"/)[1]
+    let body = svg.replace(/<\?xml[^>]*>|<!--[\s\S]*?-->|<title>[\s\S]*?<\/title>/g, '').replace(/^[\s\S]*?<svg\b[^>]*>|<\/svg>\s*$/g, '')
+      .replace(/\sstyle="[^"]*"/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/>\s+</g, '><').trim()
+    body = body.replace(/id="([^"]+)"/g, `id="${name}-$1"`).replace(/url\(#([^)]+)\)/g, `url(#${name}-$1)`).replace(/href="#([^"]+)"/g, `href="#${name}-$1"`)
+    const fill = root.match(/\sfill="([^"]+)"/)?.[1], rule = root.match(/\sfill-rule="([^"]+)"/)?.[1]
+    const wrap = fill || rule ? `<g${fill ? ` fill="${fill === 'currentColor' ? INK : fill}"` : ''}${rule ? ` fill-rule="${rule}"` : ''}>${body}</g>` : body
+    return [vb, fixDark(wrap.replace(/currentColor/g, INK))]
+  }
+  // 1. LobeHub in color: AI providers and models, better than a one-color mark.
+  const files = readdirSync(join(lobe, 'icons'))
+  for (const f of files) {
+    const m = f.match(/^([a-z0-9]+)-color\.svg$/)
+    if (m) put(m[1], inner(readFileSync(join(lobe, 'icons', f), 'utf8'), m[1]))
+  }
+  // 2. Every Simple Icons brand, in its color; titles and known aliases point to it.
+  for (const i of icons) {
+    const k = slugOf(i)
+    const d = readFileSync(join(si, 'icons', `${k}.svg`), 'utf8').match(/ d="([^"]+)"/)?.[1]
+    if (!d) continue
+    put(k, ['0 0 24 24', `<path fill="${dark(i.hex) ? INK : `#${i.hex}`}" d="${d}"/>`])
+    for (const a of [i.title, ...(i.aliases?.aka ?? [])]) if (norm(a) !== k) put(norm(a), `=${k}`)
+  }
+  // 3. LobeHub's one-color marks for the rest.
+  for (const f of files) {
+    const m = f.match(/^([a-z0-9]+)\.svg$/)
+    if (m) put(m[1], inner(readFileSync(join(lobe, 'icons', f), 'utf8'), m[1]))
+  }
+  // Model and product names that are better known than their maker's.
+  const MODELS = { chatgpt: 'openai', gpt: 'openai', gpt4: 'openai', gpt4o: 'openai', gpt5: 'openai', o1: 'openai', o3: 'openai', dalle: 'dalle',
+    sonnet: 'claude', opus: 'claude', haiku: 'claude', fable: 'claude', llama: 'meta', bard: 'gemini', mixtral: 'mistral', codestral: 'mistral',
+    grok: 'grok', deepseekr1: 'deepseek', deepseekv3: 'deepseek', powerbi: 'powerbi' }
+  for (const [k, v] of Object.entries(MODELS)) if (cat[v] || out[v]) put(k, `=${v}`)
+  // A reference whose target is a bundled logo still resolves: the loader asks logoName first.
+  mkdirSync(new URL('../logos/', import.meta.url), { recursive: true })
+  const shards = {}
+  for (const k of Object.keys(cat).sort()) (shards[k[0]] ??= {})[k] = cat[k]
+  for (const [c, v] of Object.entries(shards)) writeFileSync(new URL(`../logos/${c}.json`, import.meta.url), JSON.stringify(v))
+  console.log(`${Object.values(cat).filter(v => typeof v !== 'string').length} logos in the catalog, ${Object.keys(cat).length} names`)
+}

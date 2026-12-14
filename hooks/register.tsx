@@ -4,7 +4,7 @@ import type { Register } from 'claude-code'
 import type { Shown } from '../types'
 
 import { ICONS, iconSvg } from './icons'
-import { LOGOS, logoName, logoSvg } from './logos'
+import { EXTRA, LOGOS, logoKeys, logoName, logoSvg } from './logos'
 import { mermaidKind, parseMindmap, parsePie, parseTimeline } from './mermaid-extra'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
 
@@ -726,7 +726,7 @@ export function heatText(rows: string[], cols: string[], values: number[][]): st
 const DESCRIPTION = `Shows a visual under your reply (Desktop, VS Code, terminal). Use it when content reads better seen than read: figures, comparisons, trends, status, architectures, flows. Not for short answers; do not repeat in text what it shows.
 By default design it yourself as an svg block, made for this content as a designer would make one card: the key figures large, the chart or diagram that fits, short annotations, the official logo next to every technology or brand.
 svg{alt,code,ascii,title?}: code is one <svg> with a viewBox, 760 wide at most. Elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter fe*, title, desc. One <text> per line (Desktop drops tspan x/y). Style only with attributes (fill, stroke, font-size, font-weight, opacity, transform): <style>, style=, scripts, events, links and external images are removed; url() and href only to a local #id. font-family Inter,system-ui,sans-serif. No background (light and dark themes): text #8a94a3; series #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b; status #10b981 #f59e0b #ef4444; rx 8-12, fill-opacity .1-.15. Text 11 px or more, inside its box.
-Logos: <logo name="docker" x="10" y="10" size="24"/>, name one of: ${Object.keys(LOGOS).join(' ')}. Never draw a logo by hand; a brand not listed gets its name.
+Logos: <logo name="docker" x="10" y="10" size="24"/>. About 3,800 official logos: every language, library, framework, database, cloud (aws, microsoftazure, googlecloud), DevOps and office tool (word, powerpoint, pdf), and every AI provider and model (openai, claude, gemini, deepseek, qwen, mistral, llama, grok, ollama, huggingface). name is the product in lowercase without spaces (nodedotjs or nodejs). Never draw a logo by hand; an unknown name is drawn as its text.
 ascii (required): the same content for the terminal, 44 columns at most, boxes stacked vertically with ┌─┐│└┘ and arrows ↓ →.
 The title goes once, in the visual's title: not as block title, inside the svg or in ascii.
 Fixed blocks, cheaper, when a plain chart or table is all it needs: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{items[{label,value,tone?}]}, line{labels[],series[{name,values[]}]}, table{columns[],rows[][]}, progress{items[{label,value,max?}]}, flow{nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{center?,items[{label,value,tone?}]}, gbars{stacked?,labels[],series[]}, gantt{items[{label,from,to,tone?}]}, heatmap{rows[],cols[],values[][]}, compare{items[{title,points[],tone?,icon?}]}, board{columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{axes[],max?,series[]}, funnel{items[{label,value}]}, waterfall{items[{label,value,total?}]}, gauge{items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{code}; all take title?. icon? is a logo name or a Lucide icon: ${Object.keys(ICONS).join(' ')}.
@@ -792,7 +792,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
       await $.fs.write(`${base}.svg`, withBackground(make()))
       let png = false
       try {
-        png = (await $.process.run(['rsvg-convert', '-z', '2', '-o', `${base}.png`, `${base}.svg`])).exitCode === 0
+        png = (await $.process.run(['sh', '-c', `${SH}rsvg-convert -z 2 -o "$1.png" "$1.svg"`, 'visual', base])).exitCode === 0
       } catch {
         png = false
       }
@@ -1057,7 +1057,41 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
 // SVG to PNG with rsvg-convert (librsvg), at the pixel width of the cells it fills so it stays sharp.
 // One conversion per SVG and width: a redraw while it runs waits on the same one. The 40 most recent
 // are kept. Without rsvg-convert the terminal keeps its text.
+// The catalog (logos/<first character>.json, some 3,800 brands and AI models) is read the first
+// time a visual names a logo that is not bundled; what it finds joins EXTRA for every later drawing.
+const shards = new Map<string, Promise<Record<string, [string, string] | string>>>()
+const shard = ($: any, c: string) => {
+  let p = shards.get(c)
+  if (!p) {
+    p = $.fs.read(`${$.plugin.root}/logos/${c}.json`).then((t: string) => JSON.parse(t)).catch(() => ({}))
+    shards.set(c, p!)
+  }
+  return p!
+}
+export async function loadLogos($: any, v: Visual): Promise<void> {
+  const names = new Set<string>()
+  for (const b of v.blocks ?? []) {
+    for (const it of ((b as any).items ?? []) as { icon?: string }[]) if (typeof it?.icon === 'string') names.add(it.icon)
+    for (const n of ((b as any).nodes ?? []) as { icon?: string }[]) if (typeof n?.icon === 'string') names.add(n.icon)
+    if (b.type === 'svg') for (const m of String(b.code ?? '').matchAll(/<logo\b[^>]*?\bname\s*=\s*["']([^"']{1,60})/gi)) names.add(m[1]!)
+  }
+  for (const n of names) {
+    if (ICONS[n] || logoName(n)) continue
+    for (const k of logoKeys(n)) {
+      let hit = (await shard($, k[0]!))[k]
+      if (typeof hit === 'string') { const t = hit.slice(1); hit = LOGOS[t] ?? (await shard($, t[0]!))[t] }
+      if (Array.isArray(hit)) { EXTRA.set(k, hit); break }
+    }
+  }
+}
+
 const PNG_KEEP = 40
+// Homebrew's folders on PATH (a session started from an app may lack them), and a folder that always
+// exists as the working directory: a session whose folder was removed cannot start a process in it.
+const SH = 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; '
+const RUN = { cwd: '/', timeoutMs: 15_000 }
+// Why the last conversion failed, shown under a chart that stays text.
+let pngError: string | undefined
 const pngCache = new Map<string, Promise<string | undefined>>()
 let hasRsvg: boolean | undefined
 function toPng($: any, svg: string, px: number): Promise<string | undefined> {
@@ -1071,11 +1105,14 @@ function toPng($: any, svg: string, px: number): Promise<string | undefined> {
   if (hasRsvg === false) return Promise.resolve(undefined)
   const job = (async () => {
     try {
-      const r = await $.process.run(['sh', '-c', 'set -o pipefail; rsvg-convert -w "$1" | base64', 'visual', String(px)], { stdin: svg, timeoutMs: 15_000 })
+      const r = await $.process.run(['sh', '-c', `${SH}set -o pipefail; rsvg-convert -w "$1" | base64`, 'visual', String(px)], { ...RUN, stdin: svg })
       if (r.exitCode === 127) hasRsvg = false
       const png = r.exitCode === 0 && r.stdout && !r.isStdoutTruncated ? String(r.stdout).replace(/\s+/g, '') : ''
-      return png.startsWith('iVBORw0KGgo') ? png : undefined
-    } catch {
+      if (png.startsWith('iVBORw0KGgo')) return png
+      pngError = `rsvg-convert ${r.exitCode}: ${String(r.stderr ?? '').trim().slice(0, 100) || (r.isStdoutTruncated ? 'too large' : 'no PNG')}`
+      return undefined
+    } catch (err) {
+      pngError = String((err as Error)?.message ?? err).slice(0, 100)
       // Timed out or did not start (the first run can be slow building the font cache): not kept,
       // so the next redraw tries again; a conversion that ran and failed stays failed.
       pngCache.delete(key)
@@ -1095,14 +1132,14 @@ const COPY_PNG = 'set -e; f=$(mktemp -t visual); trap \'rm -f "$f"\' EXIT; rsvg-
 const OPEN_PNG = 'set -e; b=$(mktemp -t visual); f="$b.png"; mv "$b" "$f"; rsvg-convert -z 3 -o "$f"; open "$f"'
 async function openImage($: any, svg: string): Promise<boolean> {
   try {
-    return (await $.process.run(['sh', '-c', OPEN_PNG, 'visual'], { stdin: svg, timeoutMs: 15_000 })).exitCode === 0
+    return (await $.process.run(['sh', '-c', SH + OPEN_PNG, 'visual'], { ...RUN, stdin: svg })).exitCode === 0
   } catch {
     return false
   }
 }
 async function copyImage($: any, svg: string): Promise<boolean> {
   try {
-    return (await $.process.run(['sh', '-c', COPY_PNG, 'visual'], { stdin: svg, timeoutMs: 15_000 })).exitCode === 0
+    return (await $.process.run(['sh', '-c', SH + COPY_PNG, 'visual'], { ...RUN, stdin: svg })).exitCode === 0
   } catch {
     return false
   }
@@ -1159,6 +1196,7 @@ export const register: Register = on => {
     const list = (await read($, history)) as Shown[]
     const columns = (e.props as { bodyColumns?: number }).bodyColumns ?? e.viewport?.columns
     if (!list.length) return <Text dimColor>No charts yet / Sin graficos todavia</Text>
+    for (const it of list) await loadLogos($, it.input as Visual)
     return (
       <Box flexDirection="column" gap="md">
         {list.slice().reverse().map((it, k) => (
@@ -1175,6 +1213,7 @@ export const register: Register = on => {
     if (!isVisual(e.props.tool) || e.props.isErrored) return next(e)
     const v = e.props.input as Visual
     if (!v || !Array.isArray(v.blocks)) return next(e)
+    await loadLogos($, v)
     if (e.surface !== 'terminal') return view($, e, v, '', e.viewport?.columns)
     // Terminal: a first pass lists the SVGs, they are turned into PNG (cached), the second draws them.
     const cell = (await $.state.get({ plugin: 'engine', key: 'cellPixels' }))?.value as Pics['cell']
@@ -1188,6 +1227,10 @@ export const register: Register = on => {
       const bytes = out ? (out.length * 3) / 4 : 0
       if (out && bytes <= budget) { png.set(`${w.px}:${w.svg}`, out); budget -= bytes }
     }
-    return view($, e, v, '', e.viewport?.columns, png.size ? { png, cell } : undefined, e.viewport?.rows)
+    const tree = view($, e, v, '', e.viewport?.columns, png.size ? { png, cell } : undefined, e.viewport?.rows)
+    // A chart left as text says why, so a missing picture can be told from a missing rsvg-convert.
+    if (png.size >= want.length || hasRsvg === false || !pngError) return tree
+    const { Box, Text } = $.ui.resolve(e) as any
+    return <Box flexDirection="column">{tree}<Text dimColor size="caption">({pngError})</Text></Box>
   }).catch(($, e, next) => next(e))
 }
