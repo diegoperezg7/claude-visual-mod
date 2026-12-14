@@ -35,8 +35,8 @@ type Lang = 'es' | 'en'
 
 // The few strings the mod writes itself; everything else comes from Claude, already in the user's language.
 const TEXT = {
-  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy SVG', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', failed: 'Export failed' },
-  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar SVG', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', failed: 'No se pudo exportar' },
+  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy image', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', copiedImg: 'Image copied', failed: 'Export failed' },
+  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar imagen', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', copiedImg: 'Imagen copiada', failed: 'No se pudo exportar' },
 }
 
 // Traffic-light colors for status and progress; categorical colors for everything else.
@@ -628,7 +628,10 @@ const history = atom({ plugin: 'visual', key: 'history' } as const, [], { shape:
 const isVisual = (tool: string) => /(^|__)show$/.test(tool) && tool.includes('visual')
 
 // Draws one call's blocks; the tool row and the history pane both use it. `kp` keeps Button keys unique.
-function view($: any, e: any, v: Visual, kp: string, columns?: number) {
+// Terminal pictures: an SVG already turned into PNG (base64) and the cell size to fit it in.
+type Pics = { png: Map<string, string>; want?: string[]; cell?: { width: number; height: number } }
+
+function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pics) {
   const L = TEXT[v.lang === 'es' ? 'es' : 'en']
   locale = L.locale
   const ui = $.ui.resolve(e) as any
@@ -647,6 +650,20 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
   }
   const head = (t?: string) => (t ? <Text bold>{t}</Text> : null)
   // No width: VS Code and Desktop draw it at its natural width and shrink it when the panel is narrower.
+  // In a terminal that draws pictures (kitty protocol: kitty, Ghostty), the chart's PNG over a box
+  // of cells, sized from the SVG and the cell size; elsewhere, or not converted yet, undefined.
+  const picture = (source: string, alt: string) => {
+    if (hasSvg || !pics) return undefined
+    const png = pics.png.get(source)
+    if (!png) { pics.want?.push(source); return undefined }
+    const sw = Number(/<svg\b[^>]*?\swidth="([\d.]+)"/.exec(source)?.[1]) || 760
+    const sh = Number(/<svg\b[^>]*?\sheight="([\d.]+)"/.exec(source)?.[1]) || 400
+    const cw = pics.cell?.width || 9, chh = pics.cell?.height || 18
+    const cols = Math.max(10, Math.min(room, Math.round(sw / cw)))
+    const rows = Math.max(2, Math.min(255, Math.round((cols * cw * sh) / sw / chh)))
+    return <ui.Image source={{ png }} columns={Math.min(255, cols)} rows={rows} alt={alt} />
+  }
+  const pictureOf = (source: string) => picture(source, L.diagram)
   const svg = (source: string, alt: string) =>
     e.surface === 'desktop' ? <ui.Svg source={source} alt={alt} isInteractive /> : <ui.Svg source={source} alt={alt} />
 
@@ -666,9 +683,12 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
       $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
     }
   }
+  // The picture itself, so it pastes into a chat, an email or a document; the SVG code where it cannot.
   const copy = async (make: () => string, surface: typeof e.surface) => {
     try {
-      await $.ui.copy({ text: withBackground(make()), surface })
+      const svg = withBackground(make())
+      if (await copyImage($, svg)) return void $.ui.toast(L.copiedImg)
+      await $.ui.copy({ text: svg, surface })
       $.ui.toast(L.copied)
     } catch (err) {
       $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
@@ -684,7 +704,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
   const chart = (i: number, title: string | undefined, alt: string, make: () => string, text: () => unknown) => (
     <Box flexDirection="column">
       {head(title)}
-      {hasSvg ? svg(make(), title ?? alt) : text()}
+      {hasSvg ? svg(make(), title ?? alt) : (pics && picture(make(), title ?? alt)) || text()}
       {actions(i, title ?? alt, make)}
     </Box>
   )
@@ -842,15 +862,17 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
         // A malformed diagram must not break the rest of the block.
         // SVG laid out with dagre (see vendor-src); on failure, the terminal text version.
         const make = () => renderMermaidSVG(b.code, { fg: INK, accent: SERIES[0], transparent: true })
-        let picture: string | undefined
-        if (hasSvg) {
+        let picture: string | undefined // mermaid's own SVG
+        if (hasSvg || pics) {
           try {
             picture = make()
           } catch {
             picture = undefined
           }
         }
-        if (picture) return chart(i, b.title, L.diagram, () => picture!, () => null)
+        if (picture && hasSvg) return chart(i, b.title, L.diagram, () => picture!, () => null)
+        const img = picture ? pictureOf(picture) : undefined
+        if (img) return <Box flexDirection="column">{head(b.title)}{img}{actions(i, b.title ?? L.diagram, make)}</Box>
         let ascii: string
         try {
           ascii = renderMermaidASCII(b.code, { colorMode: 'none' })
@@ -877,7 +899,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
         return (
           <Box flexDirection="column">
             {head(b.title)}
-            {hasSvg ? <ui.Svg source={pic} alt={alt} /> : b.ascii ? lines(fitLines(b.ascii, room)) : <Text dimColor>{alt}</Text>}
+            {hasSvg ? <ui.Svg source={pic} alt={alt} /> : picture(pic, alt) ?? (b.ascii ? lines(fitLines(b.ascii, room)) : <Text dimColor>{alt}</Text>)}
             {actions(i, b.title ?? alt, () => pic)}
           </Box>
         )
@@ -895,6 +917,39 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
       {v.blocks.map((b, i) => draw(b, i))}
     </Box>
   )
+}
+
+// SVG to PNG with rsvg-convert (librsvg), at twice the SVG's size so it stays sharp when the terminal
+// scales it. Cached per SVG for the module's life; without rsvg-convert the terminal keeps its text.
+// ponytail: one process per new chart and an unbounded cache; bound it if sessions draw hundreds.
+const pngCache = new Map<string, string | null>()
+let hasRsvg: boolean | undefined
+async function toPng($: any, svg: string): Promise<string | undefined> {
+  if (pngCache.has(svg)) return pngCache.get(svg) ?? undefined
+  if (hasRsvg === false) return undefined
+  let png: string | null = null
+  try {
+    const r = await $.process.run(['sh', '-c', 'set -o pipefail; rsvg-convert -z 2 | base64', 'visual'], { stdin: svg, timeoutMs: 15_000 })
+    png = r.exitCode === 0 && r.stdout && !r.isStdoutTruncated ? r.stdout.replace(/\s+/g, '') : null
+    if (r.exitCode === 127) hasRsvg = false
+  } catch {
+    png = null
+  }
+  if (png && !png.startsWith('iVBORw0KGgo')) png = null // not a PNG
+  pngCache.set(svg, png)
+  return png ?? undefined
+}
+
+// PNG on the clipboard (macOS: rsvg-convert, then osascript). False where either is missing.
+// The clipboard is this machine's, the same one Desktop, VS Code and the terminal paste from.
+const COPY_PNG = 'set -e; f=$(mktemp -t visual); trap \'rm -f "$f"\' EXIT; rsvg-convert -z 2 -o "$f"; ' +
+  'osascript -e "set the clipboard to (read (POSIX file \\"$f\\") as «class PNGf»)" >/dev/null'
+async function copyImage($: any, svg: string): Promise<boolean> {
+  try {
+    return (await $.process.run(['sh', '-c', COPY_PNG, 'visual'], { stdin: svg, timeoutMs: 15_000 })).exitCode === 0
+  } catch {
+    return false
+  }
 }
 
 export const register: Register = on => {
@@ -964,6 +1019,16 @@ export const register: Register = on => {
     if (!isVisual(e.props.tool) || e.props.isErrored) return next(e)
     const v = e.props.input as Visual
     if (!v || !Array.isArray(v.blocks)) return next(e)
-    return view($, e, v, '', e.viewport?.columns)
+    if (e.surface !== 'terminal') return view($, e, v, '', e.viewport?.columns)
+    // Terminal: a first pass lists the SVGs, they are turned into PNG (cached), the second draws them.
+    const cell = (await $.state.get({ plugin: 'engine', key: 'cellPixels' }))?.value as Pics['cell']
+    const want: string[] = []
+    view($, e, v, '', e.viewport?.columns, { png: new Map(), want, cell })
+    const png = new Map<string, string>()
+    for (const svg of want) {
+      const out = await toPng($, svg)
+      if (out) png.set(svg, out)
+    }
+    return view($, e, v, '', e.viewport?.columns, png.size ? { png, cell } : undefined)
   }).catch(($, e, next) => next(e))
 }
