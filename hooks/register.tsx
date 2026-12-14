@@ -4,7 +4,7 @@ import type { Register } from 'claude-code'
 import type { Shown } from '../types'
 
 import { ICONS, iconSvg } from './icons'
-import { ALIAS, LOGOS, logoName, logoSvg } from './logos'
+import { LOGOS, logoName, logoSvg } from './logos'
 import { mermaidKind, parseMindmap, parsePie, parseTimeline } from './mermaid-extra'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
 
@@ -35,8 +35,8 @@ type Lang = 'es' | 'en'
 
 // The few strings the mod writes itself; everything else comes from Claude, already in the user's language.
 const TEXT = {
-  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy image', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', copiedImg: 'Image copied', failed: 'Export failed' },
-  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar imagen', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', copiedImg: 'Imagen copiada', failed: 'No se pudo exportar' },
+  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy image', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', copiedImg: 'Image copied', zoom: 'Zoom', noZoom: 'Could not open it (needs macOS and rsvg-convert)', failed: 'Export failed' },
+  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar imagen', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', copiedImg: 'Imagen copiada', zoom: 'Ampliar', noZoom: 'No se pudo abrir (requiere macOS y rsvg-convert)', failed: 'No se pudo exportar' },
 }
 
 // Traffic-light colors for status and progress; categorical colors for everything else.
@@ -610,16 +610,14 @@ export function heatText(rows: string[], cols: string[], values: number[][]): st
 
 // ---------- Mod ----------
 
-const DESCRIPTION = `Shows the user a visual under your reply, in Desktop, VS Code and the terminal.
-Use it when the content reads better seen than read: figures, comparisons, trends, status, architectures, flows, processes, layouts. Do not use it for short answers, and do not repeat in text what it already shows.
-By default draw the visual yourself with an svg block, designed for this specific content, the way a designer would make one card for it: a heading, the key figures large, the chart or diagram that fits, short annotations where they help, official logos next to every technology or brand. Choose the form from the content, not from a fixed menu, and make each one fit what it says.
-svg{title?,alt,code,ascii}: code is one <svg> with a viewBox, at most 760 wide and as tall as needed. Allowed elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter (feGaussianBlur feOffset feFlood feComposite feMerge feDropShadow feColorMatrix), title, desc. Style only with presentation attributes (fill, stroke, font-size, font-weight, opacity, transform...): <style> elements, style attributes, scripts, events, links and external images are removed. url() and href only to a local #id. font-family Inter,system-ui,sans-serif. It is shown on light and dark themes with no background: text in #8a94a3, or fills with a light text on top; series colors #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b, status #10b981 ok #f59e0b warn #ef4444 bad; rounded corners (rx 8 to 12) and soft fills (fill-opacity .1 to .15). Keep text at 11 px or more and make sure it fits its box.
-Official logos: write <logo name="docker" x="10" y="10" size="24"/> (size in px) with one of: ${[...Object.keys(LOGOS), ...Object.keys(ALIAS)].join(' ')}. Never draw a logo by hand and never use a generic icon for a brand that has one; for a brand not in the list write its name.
-ascii is always required: the same content for the terminal, at most 44 columns wide so it fits a narrow panel. Stack boxes vertically, one under the other, never side by side; boxes with ┌─┐│└┘, arrows ↓ →, bars █. Wider lines are cut.
-The title goes only in the visual's title: do not repeat it as the block title, inside the svg or as the first line of ascii.
-Fixed blocks, cheaper, for when a plain standard chart is all the content needs or the visual is just a table or text: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]}, heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?,icon?}]}, board{title?,columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{title?,axes[],max?,series[{name,values[]}]}, funnel{title?,items[{label,value}]}, waterfall{title?,items[{label,value,total?}]}, gauge{title?,items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{title?,code} (sequence, state, class, ER, flowchart, xychart-beta, pie, mindmap, timeline). icon? is a Lucide icon (${Object.keys(ICONS).join(' ')}) or a logo name from the list above.
-A visual can mix blocks: an svg next to a table or a text block.
-Write every title, label and text in the language the user writes in, and set lang to it (es or en). Do not repeat the overall title inside a block. tone = ok|warn|bad.`
+const DESCRIPTION = `Shows a visual under your reply (Desktop, VS Code, terminal). Use it when content reads better seen than read: figures, comparisons, trends, status, architectures, flows. Not for short answers; do not repeat in text what it shows.
+By default design it yourself as an svg block, made for this content as a designer would make one card: the key figures large, the chart or diagram that fits, short annotations, the official logo next to every technology or brand.
+svg{alt,code,ascii,title?}: code is one <svg> with a viewBox, 760 wide at most. Elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter fe*, title, desc. Style only with attributes (fill, stroke, font-size, font-weight, opacity, transform): <style>, style=, scripts, events, links and external images are removed; url() and href only to a local #id. font-family Inter,system-ui,sans-serif. No background (light and dark themes): text #8a94a3; series #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b; status #10b981 #f59e0b #ef4444; rx 8-12, fill-opacity .1-.15. Text 11 px or more, inside its box.
+Logos: <logo name="docker" x="10" y="10" size="24"/>, name one of: ${Object.keys(LOGOS).join(' ')}. Never draw a logo by hand; a brand not listed gets its name.
+ascii (required): the same content for the terminal, 44 columns at most, boxes stacked vertically with ┌─┐│└┘ and arrows ↓ →.
+The title goes once, in the visual's title: not as block title, inside the svg or in ascii.
+Fixed blocks, cheaper, when a plain chart or table is all it needs: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{items[{label,value,tone?}]}, line{labels[],series[{name,values[]}]}, table{columns[],rows[][]}, progress{items[{label,value,max?}]}, flow{nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{center?,items[{label,value,tone?}]}, gbars{stacked?,labels[],series[]}, gantt{items[{label,from,to,tone?}]}, heatmap{rows[],cols[],values[][]}, compare{items[{title,points[],tone?,icon?}]}, board{columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{axes[],max?,series[]}, funnel{items[{label,value}]}, waterfall{items[{label,value,total?}]}, gauge{items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{code}; all take title?. icon? is a logo name or a Lucide icon: ${Object.keys(ICONS).join(' ')}.
+Blocks can be mixed. Write in the user's language and set lang (es|en). tone = ok|warn|bad.`
 
 const PANE = 'visual-history'
 // Change the tag when Shown changes: it declines what an earlier version stored.
@@ -629,9 +627,9 @@ const isVisual = (tool: string) => /(^|__)show$/.test(tool) && tool.includes('vi
 
 // Draws one call's blocks; the tool row and the history pane both use it. `kp` keeps Button keys unique.
 // Terminal pictures: an SVG already turned into PNG (base64) and the cell size to fit it in.
-type Pics = { png: Map<string, string>; want?: string[]; cell?: { width: number; height: number } }
+type Pics = { png: Map<string, string>; want?: { svg: string; px: number }[]; cell?: { width: number; height: number } }
 
-function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pics) {
+function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pics, height?: number) {
   const L = TEXT[v.lang === 'es' ? 'es' : 'en']
   locale = L.locale
   const ui = $.ui.resolve(e) as any
@@ -648,20 +646,27 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
     const src = hasSvg && name ? iconSvg(name, color) ?? logoSvg(name) : undefined
     return src ? <ui.Svg source={src} alt={name!} width={18} height={18} /> : null
   }
-  const head = (t?: string) => (t ? <Text bold>{t}</Text> : null)
+  // A block title equal to the visual's own is not drawn twice.
+  const same = (a?: string) => a?.trim().toLowerCase().replace(/\s+/g, ' ')
+  const head = (t?: string) => (t && same(t) !== same(v.title) ? <Text bold>{t}</Text> : null)
   // No width: VS Code and Desktop draw it at its natural width and shrink it when the panel is narrower.
   // In a terminal that draws pictures (kitty protocol: kitty, Ghostty), the chart's PNG over a box
   // of cells, sized from the SVG and the cell size; elsewhere, or not converted yet, undefined.
   const picture = (source: string, alt: string) => {
     if (hasSvg || !pics) return undefined
-    const png = pics.png.get(source)
-    if (!png) { pics.want?.push(source); return undefined }
+    // As wide as the panel, as long as it stays within the window's height; drawn again on resize.
     const sw = Number(/<svg\b[^>]*?\swidth="([\d.]+)"/.exec(source)?.[1]) || 760
     const sh = Number(/<svg\b[^>]*?\sheight="([\d.]+)"/.exec(source)?.[1]) || 400
     const cw = pics.cell?.width || 9, chh = pics.cell?.height || 18
-    const cols = Math.max(10, Math.min(room, Math.round(sw / cw)))
-    const rows = Math.max(2, Math.min(255, Math.round((cols * cw * sh) / sw / chh)))
-    return <ui.Image source={{ png }} columns={Math.min(255, cols)} rows={rows} alt={alt} />
+    const maxRows = Math.max(8, Math.min(255, (height ?? 60) - 6))
+    let cols = Math.max(10, Math.min(255, room))
+    let rows = Math.round((cols * cw * sh) / sw / chh)
+    if (rows > maxRows) { rows = maxRows; cols = Math.max(10, Math.round((rows * chh * sw) / sh / cw)) }
+    // Pixels for that box, in steps of 400 so a resize does not convert again for every column.
+    const px = Math.min(4000, Math.max(1200, Math.ceil((cols * cw) / 400) * 400))
+    const png = pics.png.get(`${px}:${source}`)
+    if (!png) { pics.want?.push({ svg: source, px }); return undefined }
+    return <ui.Image source={{ png }} columns={cols} rows={Math.max(2, rows)} alt={alt} />
   }
   const pictureOf = (source: string) => picture(source, L.diagram)
   const svg = (source: string, alt: string) =>
@@ -694,10 +699,15 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
       $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
     }
   }
+  // Opens the picture in the system viewer (Preview on macOS), where it can be zoomed.
+  const zoom = async (make: () => string) => {
+    if (!(await openImage($, withBackground(make())))) $.ui.toast(L.noZoom)
+  }
   const actions = (i: number, name: string, make: () => string) => (
     <Box flexDirection="row" flexWrap="wrap" gap="md">
       <ui.Button key={`${kp}save-${i}`} plain dimColor onPress={() => save(name, make)}>{L.save}</ui.Button>
       <ui.Button key={`${kp}copy-${i}`} plain dimColor onPress={(p: { surface: typeof e.surface }) => copy(make, p.surface)}>{L.copy}</ui.Button>
+      <ui.Button key={`${kp}zoom-${i}`} plain dimColor onPress={() => zoom(make)}>{L.zoom}</ui.Button>
     </Box>
   )
   // A chart block: SVG where the surface draws it, text otherwise, export buttons on every surface.
@@ -919,31 +929,49 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
   )
 }
 
-// SVG to PNG with rsvg-convert (librsvg), at twice the SVG's size so it stays sharp when the terminal
-// scales it. Cached per SVG for the module's life; without rsvg-convert the terminal keeps its text.
-// ponytail: one process per new chart and an unbounded cache; bound it if sessions draw hundreds.
-const pngCache = new Map<string, string | null>()
+// SVG to PNG with rsvg-convert (librsvg), at the pixel width of the cells it fills so it stays sharp.
+// One conversion per SVG and width: a redraw while it runs waits on the same one. The 40 most recent
+// are kept. Without rsvg-convert the terminal keeps its text.
+const PNG_KEEP = 40
+const pngCache = new Map<string, Promise<string | undefined>>()
 let hasRsvg: boolean | undefined
-async function toPng($: any, svg: string): Promise<string | undefined> {
-  if (pngCache.has(svg)) return pngCache.get(svg) ?? undefined
-  if (hasRsvg === false) return undefined
-  let png: string | null = null
-  try {
-    const r = await $.process.run(['sh', '-c', 'set -o pipefail; rsvg-convert -z 2 | base64', 'visual'], { stdin: svg, timeoutMs: 15_000 })
-    png = r.exitCode === 0 && r.stdout && !r.isStdoutTruncated ? r.stdout.replace(/\s+/g, '') : null
-    if (r.exitCode === 127) hasRsvg = false
-  } catch {
-    png = null
+function toPng($: any, svg: string, px: number): Promise<string | undefined> {
+  const key = `${px}:${svg}`
+  const hit = pngCache.get(key)
+  if (hit) {
+    pngCache.delete(key)
+    pngCache.set(key, hit) // most recent last
+    return hit
   }
-  if (png && !png.startsWith('iVBORw0KGgo')) png = null // not a PNG
-  pngCache.set(svg, png)
-  return png ?? undefined
+  if (hasRsvg === false) return Promise.resolve(undefined)
+  const job = (async () => {
+    try {
+      const r = await $.process.run(['sh', '-c', 'set -o pipefail; rsvg-convert -w "$1" | base64', 'visual', String(px)], { stdin: svg, timeoutMs: 15_000 })
+      if (r.exitCode === 127) hasRsvg = false
+      const png = r.exitCode === 0 && r.stdout && !r.isStdoutTruncated ? String(r.stdout).replace(/\s+/g, '') : ''
+      return png.startsWith('iVBORw0KGgo') ? png : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  pngCache.set(key, job)
+  while (pngCache.size > PNG_KEEP) pngCache.delete(pngCache.keys().next().value!)
+  return job
 }
 
 // PNG on the clipboard (macOS: rsvg-convert, then osascript). False where either is missing.
 // The clipboard is this machine's, the same one Desktop, VS Code and the terminal paste from.
 const COPY_PNG = 'set -e; f=$(mktemp -t visual); trap \'rm -f "$f"\' EXIT; rsvg-convert -z 2 -o "$f"; ' +
   'osascript -e "set the clipboard to (read (POSIX file \\"$f\\") as «class PNGf»)" >/dev/null'
+// A 3x PNG in the temporary folder, opened in the default viewer. The file stays for the viewer to read.
+const OPEN_PNG = 'set -e; b=$(mktemp -t visual); f="$b.png"; mv "$b" "$f"; rsvg-convert -z 3 -o "$f"; open "$f"'
+async function openImage($: any, svg: string): Promise<boolean> {
+  try {
+    return (await $.process.run(['sh', '-c', OPEN_PNG, 'visual'], { stdin: svg, timeoutMs: 15_000 })).exitCode === 0
+  } catch {
+    return false
+  }
+}
 async function copyImage($: any, svg: string): Promise<boolean> {
   try {
     return (await $.process.run(['sh', '-c', COPY_PNG, 'visual'], { stdin: svg, timeoutMs: 15_000 })).exitCode === 0
@@ -1022,13 +1050,16 @@ export const register: Register = on => {
     if (e.surface !== 'terminal') return view($, e, v, '', e.viewport?.columns)
     // Terminal: a first pass lists the SVGs, they are turned into PNG (cached), the second draws them.
     const cell = (await $.state.get({ plugin: 'engine', key: 'cellPixels' }))?.value as Pics['cell']
-    const want: string[] = []
-    view($, e, v, '', e.viewport?.columns, { png: new Map(), want, cell })
+    const want: { svg: string; px: number }[] = []
+    view($, e, v, '', e.viewport?.columns, { png: new Map(), want, cell }, e.viewport?.rows)
     const png = new Map<string, string>()
-    for (const svg of want) {
-      const out = await toPng($, svg)
-      if (out) png.set(svg, out)
+    // The engine refuses a whole tree whose pictures pass 2 MiB: keep under it, the rest as text.
+    let budget = 1.9 * 1024 * 1024
+    for (const w of want) {
+      const out = await toPng($, w.svg, w.px)
+      const bytes = out ? (out.length * 3) / 4 : 0
+      if (out && bytes <= budget) { png.set(`${w.px}:${w.svg}`, out); budget -= bytes }
     }
-    return view($, e, v, '', e.viewport?.columns, png.size ? { png, cell } : undefined)
+    return view($, e, v, '', e.viewport?.columns, png.size ? { png, cell } : undefined, e.viewport?.rows)
   }).catch(($, e, next) => next(e))
 }

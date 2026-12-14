@@ -406,9 +406,51 @@ test('terminal with pictures: each chart becomes a PNG Image sized from the cell
   expect(imgs.length).toBe(2)
   const svgImg = imgs.find((n: any) => n.props.alt === 'Arquitectura') as any
   expect(svgImg.props.source.png).toBe(png)
-  expect(svgImg.props.columns).toBe(60)
-  expect(svgImg.props.rows).toBe(15)
+  expect(svgImg.props.columns).toBe(92) // the panel's width
+  expect(svgImg.props.rows).toBe(23)
   expect(await ui.find({ type: 'Text', text: /\[A\] -> \[B\]/ })).toBeFalsy()
   await ui.unmount()
   expect(calls).toBe(2)
+  // A tall picture stays within the window's height (40 rows), narrower in proportion.
+  const tall = await $.ui.mount(chartRow('terminal', { blocks: [{ type: 'svg', alt: 'Alto', code: '<svg viewBox="0 0 600 1200"><rect width="10" height="10"/></svg>' }] }, 100) as any)
+  const t = (await tall.find({ type: 'Image' } as any)) as any
+  expect(t.props.rows).toBe(34)
+  expect(t.props.columns).toBe(34)
+  await tall.unmount()
+})
+
+test('pictures stay under the 2 MiB a tree may carry: the rest keep their text', async ($, on) => {
+  const tiny = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAABmJLR0QA/wD/AP+gvaeTAAAAFklEQVQImWO0bvrGwMDAxMDAwMDAAAAT0wG366UPPQAAAABJRU5ErkJggg=='
+  const big = btoa(atob(tiny) + '\0'.repeat(1_200_000)) // about 1.2 MB each
+  on('state.get', { plugin: 'engine' } as any, () => ({ value: { value: { width: 10, height: 20 }, version: 1 } }) as any)
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.join(' ').includes('rsvg-convert') ? big : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as any)
+  const input = { blocks: [
+    { type: 'svg', alt: 'Uno', code: '<svg viewBox="0 0 600 300"><rect width="10" height="10"/></svg>', ascii: '[uno]' },
+    { type: 'svg', alt: 'Dos', code: '<svg viewBox="0 0 600 301"><rect width="10" height="10"/></svg>', ascii: '[dos]' },
+  ] }
+  const ui = await $.ui.mount(chartRow('terminal', input, 100) as any)
+  expect((await ui.findAll({ type: 'Image' } as any)).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /\[dos\]/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a block title equal to the visual title is drawn once, and every chart can be opened to zoom', async ($, on) => {
+  let opened = ''
+  on('process.run', (_, e) => { opened = e.argv.join(' '); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as any })
+  const ui = await $.ui.mount(chartRow('vscode', { title: 'AudioML · Arquitectura', blocks: [{ type: 'svg', title: 'AudioML  · arquitectura', code: '<svg viewBox="0 0 10 10"/>' }] }) as any)
+  expect((await ui.findAll({ type: 'Text', text: /AudioML/ } as any)).length).toBe(1)
+  await ui.press({ key: 'zoom-0' })
+  expect(opened).toContain('open "$f"')
+  await ui.unmount()
+})
+
+test('the tool description fits in the 4096 characters the model reads', async ($, on) => {
+  let description = ''
+  on('tool.register', (_, e: any) => { description = e.description; return { value: { tool: 'mcp__visual__show' } } as any })
+  on('command.register', () => ({ value: { command: 'visual' } }) as any)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(description.length).toBeLessThanOrEqual(4096)
+  expect(description).toContain('microsoftazure')
+  expect(description).toContain('ascii (required)')
 })
