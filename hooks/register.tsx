@@ -173,6 +173,18 @@ const safeValue = (name: string, v: string) => {
   return !/[<>\\&]|javascript:|expression|@import/i.test(v) && !/url\(\s*(?!#[\w.-]+\s*\))/i.test(v)
 }
 const attrEsc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+// The picture needs an explicit size: with only a viewBox, VS Code draws it as a small thumbnail.
+// Width from the viewBox, kept between 480 and 760 so it reads in a chat column; height in proportion.
+function sizeRoot(attrs: string[]) {
+  const vb = attrs.find(x => /^viewBox=/i.test(x))?.match(/"\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/)
+  const num = (n: string) => Number(attrs.find(x => x.startsWith(`${n}="`))?.slice(n.length + 2, -1))
+  let w = vb ? Number(vb[1]) : num('width'), h = vb ? Number(vb[2]) : num('height')
+  if (!(w > 0 && h > 0)) { w = 760; h = 400 }
+  const width = Math.round(Math.min(760, Math.max(480, w))), height = Math.round((width * h) / w)
+  for (let k = attrs.length - 1; k >= 0; k--) if (/^(width|height)=/.test(attrs[k]!)) attrs.splice(k, 1)
+  if (!vb) attrs.push(`viewBox="0 0 ${w} ${h}"`)
+  attrs.push(`width="${width}"`, `height="${height}"`)
+}
 export function cleanSvg(code: string): string {
   if (code.length > 60_000) throw new Error('SVG too large')
   const src = code.trim(), lower = src.toLowerCase()
@@ -215,7 +227,10 @@ export function cleanSvg(code: string): string {
     if (!SVG_TAGS.has(low)) continue
     if (!root) { if (close || low !== 'svg') throw new Error('code must be one <svg> element'); root = true }
     if (close) { if (open.at(-1) === tag) out.push(`</${open.pop()}>`); continue }
-    if (low === 'svg' && !open.length && !attrs.some(x => x.startsWith('xmlns='))) attrs.unshift('xmlns="http://www.w3.org/2000/svg"')
+    if (low === 'svg' && !open.length) {
+      if (!attrs.some(x => x.startsWith('xmlns='))) attrs.unshift('xmlns="http://www.w3.org/2000/svg"')
+      sizeRoot(attrs)
+    }
     out.push(`<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}${selfClose ? '/>' : '>'}`)
     if (!selfClose) open.push(tag)
   }
@@ -581,6 +596,11 @@ export function waterfallText(items: { label: string; value: number; total?: boo
   })
 }
 
+// Terminal text that must not wrap: a wrapped line breaks every box drawn with it. Lines wider than
+// the panel are cut with an ellipsis; blank lines at both ends go.
+export const fitLines = (text: string, width: number) =>
+  text.replace(/\s+$/gm, '').replace(/^\n+|\n+$/g, '').split('\n').map(l => ([...l].length > width ? [...l].slice(0, width - 1).join('') + '…' : l))
+
 export function heatText(rows: string[], cols: string[], values: number[][]): string[] {
   const shades = ' ░▒▓█', all = values.flat(), lo = Math.min(...all), hi = Math.max(...all)
   const lw = Math.max(...rows.map(r => r.length))
@@ -595,7 +615,8 @@ Use it when the content reads better seen than read: figures, comparisons, trend
 By default draw the visual yourself with an svg block, designed for this specific content, the way a designer would make one card for it: a heading, the key figures large, the chart or diagram that fits, short annotations where they help, official logos next to every technology or brand. Choose the form from the content, not from a fixed menu, and make each one fit what it says.
 svg{title?,alt,code,ascii}: code is one <svg> with a viewBox, at most 760 wide and as tall as needed. Allowed elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter (feGaussianBlur feOffset feFlood feComposite feMerge feDropShadow feColorMatrix), title, desc. Style only with presentation attributes (fill, stroke, font-size, font-weight, opacity, transform...): <style> elements, style attributes, scripts, events, links and external images are removed. url() and href only to a local #id. font-family Inter,system-ui,sans-serif. It is shown on light and dark themes with no background: text in #8a94a3, or fills with a light text on top; series colors #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b, status #10b981 ok #f59e0b warn #ef4444 bad; rounded corners (rx 8 to 12) and soft fills (fill-opacity .1 to .15). Keep text at 11 px or more and make sure it fits its box.
 Official logos: write <logo name="docker" x="10" y="10" size="24"/> (size in px) with one of: ${[...Object.keys(LOGOS), ...Object.keys(ALIAS)].join(' ')}. Never draw a logo by hand and never use a generic icon for a brand that has one; for a brand not in the list write its name.
-ascii is always required: the same content for the terminal in plain text under 80 columns (boxes with ┌─┐│└┘, bars with █, arrows →).
+ascii is always required: the same content for the terminal, at most 44 columns wide so it fits a narrow panel. Stack boxes vertically, one under the other, never side by side; boxes with ┌─┐│└┘, arrows ↓ →, bars █. Wider lines are cut.
+The title goes only in the visual's title: do not repeat it as the block title, inside the svg or as the first line of ascii.
 Fixed blocks, cheaper, for when a plain standard chart is all the content needs or the visual is just a table or text: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]}, heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?,icon?}]}, board{title?,columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{title?,axes[],max?,series[{name,values[]}]}, funnel{title?,items[{label,value}]}, waterfall{title?,items[{label,value,total?}]}, gauge{title?,items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{title?,code} (sequence, state, class, ER, flowchart, xychart-beta, pie, mindmap, timeline). icon? is a Lucide icon (${Object.keys(ICONS).join(' ')}) or a logo name from the list above.
 A visual can mix blocks: an svg next to a table or a text block.
 Write every title, label and text in the language the user writes in, and set lang to it (es or en). Do not repeat the overall title inside a block. tone = ok|warn|bad.`
@@ -856,7 +877,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
         return (
           <Box flexDirection="column">
             {head(b.title)}
-            {hasSvg ? <ui.Svg source={pic} alt={alt} /> : b.ascii ? lines(b.ascii.replace(/\s+$/gm, '').split('\n')) : <Text dimColor>{alt}</Text>}
+            {hasSvg ? <ui.Svg source={pic} alt={alt} /> : b.ascii ? lines(fitLines(b.ascii, room)) : <Text dimColor>{alt}</Text>}
             {actions(i, b.title ?? alt, () => pic)}
           </Box>
         )

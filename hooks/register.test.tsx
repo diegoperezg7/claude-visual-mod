@@ -359,3 +359,25 @@ test('svg block: hostile input at the size limit is cleaned in linear time', asy
     await ui.unmount()
   }
 })
+
+test('svg block: a picture with only a viewBox gets a readable size', async $ => {
+  const ui = await $.ui.mount(chartRow('vscode', { blocks: [{ type: 'svg', code: '<svg viewBox="0 0 1200 800"><rect width="10" height="10"/></svg>' }] }) as any)
+  const src = String((await ui.find({ type: 'Svg' }))?.props.source)
+  expect(src).toContain('width="760"')
+  expect(src).toContain('height="507"')
+  await ui.unmount()
+  const ui2 = await $.ui.mount(chartRow('vscode', { blocks: [{ type: 'svg', code: '<svg width="100%" viewBox="0 0 600 300"><rect width="10" height="10"/></svg>' }] }) as any)
+  const src2 = String((await ui2.find({ type: 'Svg' }))?.props.source)
+  expect(src2).toContain('width="600"')
+  expect(src2).not.toContain('100%')
+  await ui2.unmount()
+})
+
+test('svg block in a narrow terminal: wide ascii lines are cut, never wrapped', async $ => {
+  const wide = '┌' + '─'.repeat(70) + '┐\n│ Azure Blob' + ' '.repeat(60) + '│\n└' + '─'.repeat(70) + '┘'
+  const ui = await $.ui.mount(chartRow('terminal', { blocks: [{ type: 'svg', code: '<svg viewBox="0 0 10 10"/>', ascii: wide }] }, 40) as any)
+  const t = await ui.find({ type: 'Text', text: /Azure Blob/ })
+  expect([...String(t?.text)].length).toBeLessThanOrEqual(32)
+  expect(String(t?.text).endsWith('…')).toBe(true)
+  await ui.unmount()
+})
