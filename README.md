@@ -12,7 +12,7 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 ![Mermaid](https://img.shields.io/badge/Mermaid-9_diagram_types-FF3670?logo=mermaid&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-mod-3178C6?logo=typescript&logoColor=white)
 ![Lucide](https://img.shields.io/badge/Lucide-48_icons-F56565?logo=lucide&logoColor=white)
-![Simple Icons](https://img.shields.io/badge/Simple_Icons-103_logos-111111?logo=simpleicons&logoColor=white)
+![Logos](https://img.shields.io/badge/official_logos-103-111111?logo=simpleicons&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-10b981)
 
 </div>
@@ -38,6 +38,12 @@ It works in English and Spanish: Claude writes the labels in the language you wr
 ### Icons (Lucide)
 
 ![Icons](docs/icons.png)
+
+### Official logos
+
+Bundled, no network needed. Claude puts them next to every technology or brand it names, in fixed blocks (`icon`) and in the visuals it designs (`<logo name="..."/>`).
+
+![Official logos](docs/logos.png)
 
 ### In the terminal
 
@@ -92,7 +98,8 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 
 1. Start a new session (in VS Code: `Cmd+Shift+P`, "Developer: Reload Window").
 2. `/mcp` should list `mcp__visual__show`.
-3. Try: *"Using the visual tool and made-up data: a donut of tasks, a December timeline and a login sequence diagram."*
+3. Try: *"With the visual tool, show the architecture of a React app with a FastAPI backend on Docker, PostgreSQL and OpenAI."* Claude should design the visual with the official logos.
+4. And a fixed block: *"Using the visual tool and made-up data: a donut of tasks, a December timeline and a login sequence diagram."*
 
 ---
 
@@ -122,11 +129,11 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 
 **Colors.** Traffic light for status and progress (green, amber, red); blue, orange, violet, pink, slate and indigo for series. Every `kpi`, `compare` item and `flow` node can take an `icon`: one of the 48 names in the icons image, or the official logo of one of 103 technologies and brands (`docker`, `postgres`, `azure`, `aws`, `openai`, `n8n`, `sap`...). Logos are bundled, so they need no network. In the `svg` block scripts, event handlers, embedded documents and external links are removed before it is drawn. Status words are recognized in English and Spanish.
 
-**Variety.** The tool description tells Claude which block fits which kind of data, so it does not fall back on the same one every time.
+**Designed by default.** The tool description asks Claude to design each visual for its content (heading, key figures, the chart or diagram that fits, annotations, logos) and to fall back on a fixed block only when a plain chart is all it needs. When it does use fixed blocks, it is told which one fits which kind of data.
 
 **Width.** SVGs shrink to the panel width; boxes in `flow` grow to their labels and wrap them to two lines, long chains and narrow panels turn `flow` and `timeline` vertical, boards stack their columns and tables become lists. Shortened labels show in full on hover in Desktop.
 
-**Hover (Claude Desktop only).** In the Code tab of Claude Desktop, charts are interactive: hovering a bar, point, slice, cell or task shows its exact value and dims the rest. VS Code draws charts as images, so there is no hover there.
+**Hover (Claude Desktop only).** In the Code tab of Claude Desktop, charts are interactive: hovering a bar, point, slice, cell or task shows its exact value and dims the rest. VS Code draws charts as images, so there is no hover there. Designed `svg` visuals are always static images, on every surface: they are never put in the interactive frame.
 
 **History pane.** `/visual` opens a side pane with every chart of the session, newest first, each with its export buttons. Useful to get back to a chart without scrolling the chat.
 
