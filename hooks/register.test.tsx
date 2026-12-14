@@ -167,9 +167,9 @@ test('export: Save SVG writes a file with a solid background, on every surface',
     expect(w.text.startsWith('<svg')).toBe(true)
     expect(w.text).toContain('fill="#ffffff"')
   }
-  const exported = ran.filter(r => r[0] === 'rsvg-convert')
+  const exported = ran.filter(r => r.join(' ').includes('rsvg-convert -z 2 -o "$1.png" "$1.svg"'))
   expect(exported.length).toBe(3)
-  expect(written[0]!.path.endsWith(String(exported[0]?.at(-1)))).toBe(true)
+  expect(written[0]!.path.endsWith(`${exported[0]?.at(-1)}.svg`)).toBe(true)
 })
 
 test('export: Copy image puts a PNG on the clipboard, or the SVG code where it cannot', async ($, on) => {
@@ -351,6 +351,38 @@ test('svg block: active content removed, <logo> drawn as the official logo, asci
   await term.unmount()
 })
 
+test('office and file logos: word, powerpoint, markdown, pdf by name or extension', async $ => {
+  const input = { blocks: [{ type: 'flow', nodes: ['pptx', 'docx', 'md', 'pdf', 'onedrive', 'vscode'].map(id => ({ id, label: id, icon: id })), edges: [] }] }
+  const ui = await $.ui.mount(chartRow('desktop', input, 160) as any)
+  const src = String((await ui.find({ type: 'Svg' }))?.props.source)
+  for (const id of ['microsoftpowerpoint-', 'microsoftword-', 'microsoftonedrive-']) expect(src).toContain(id) // prefixed gradient ids
+  expect((src.match(/<svg x=/g) ?? []).length).toBe(6)
+  await ui.unmount()
+})
+
+test('the catalog: any brand or AI model is read from logos/ when a visual names it', async ($, on) => {
+  const mark: [string, string] = ['0 0 24 24', '<path d="M0 0h24v24z"/>']
+  const shard: Record<string, Record<string, unknown>> = {
+    d: { deepseek: mark }, q: { qwen: mark }, s: { sonnet: '=claude' }, f: { fastly: mark }, p: { perplexity: mark }, h: { hono: mark },
+  }
+  const paths: string[] = []
+  on('fs.read', (_, e) => {
+    const path = String((e as any).path); paths.push(path)
+    const c = /\/logos\/(.)\.json$/.exec(path)?.[1]
+    return { value: JSON.stringify((c && shard[c]) || {}) } as any
+  })
+  const input = { blocks: [
+    { type: 'flow', nodes: ['deepseek', 'qwen', 'Node.js', 'sonnet', 'fastly', 'not-a-brand-xyz'].map(id => ({ id, label: id, icon: id })), edges: [] },
+    { type: 'svg', alt: 'x', code: '<svg viewBox="0 0 100 40"><logo name="perplexity" x="0" y="0" size="20"/><logo name="Hono" x="40" y="0" size="20"/></svg>' },
+  ] }
+  const ui = await $.ui.mount(chartRow('desktop', input, 160) as any)
+  const [flow, pic] = (await ui.findAll({ type: 'Svg' } as any)).map((n: any) => String(n.props.source))
+  expect((flow!.match(/<svg x=/g) ?? []).length).toBe(5) // all but the unknown name
+  expect((pic!.match(/<svg x=/g) ?? []).length).toBe(2)
+  await ui.unmount()
+  expect(paths.every(p => /\/logos\/[a-z0-9]\.json$/.test(p))).toBe(true)
+})
+
 test('a flow node or KPI that names a brand gets its official logo', async $ => {
   const input = {
     blocks: [
@@ -457,6 +489,17 @@ test('a conversion that timed out is tried again on the next redraw', async ($, 
   const again = await $.ui.mount(chartRow('terminal', input, 100) as any)
   expect(await again.find({ type: 'Image' } as any)).toBeTruthy()
   await again.unmount()
+})
+
+test('a chart left as text says why its picture failed, run from a folder that exists', async ($, on) => {
+  const runs: any[] = []
+  on('state.get', { plugin: 'engine' } as any, () => ({ value: { value: { width: 10, height: 20 }, version: 1 } }) as any)
+  on('process.run', (_, e) => { runs.push(e); return { value: { exitCode: 1, stdout: '', stderr: 'bad svg\n', isStdoutTruncated: false, isStderrTruncated: false } } as any })
+  const ui = await $.ui.mount(chartRow('terminal', { blocks: [{ type: 'bars', items: [{ label: 'A', value: 3 }] }] }, 100) as any)
+  expect(await ui.find({ type: 'Text', text: '(rsvg-convert 1: bad svg)' })).toBeTruthy()
+  expect(runs[0].init.cwd).toBe('/')
+  expect(runs[0].argv[2]).toContain('/opt/homebrew/bin')
+  await ui.unmount()
 })
 
 test('pictures stay under the 2 MiB a tree may carry: the rest keep their text', async ($, on) => {
