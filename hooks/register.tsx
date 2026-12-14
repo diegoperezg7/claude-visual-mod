@@ -4,6 +4,7 @@ import type { Register } from 'claude-code'
 import type { Shown } from '../types'
 
 import { ICONS, iconSvg } from './icons'
+import { ALIAS, LOGOS, logoName, logoSvg } from './logos'
 import { mermaidKind, parseMindmap, parsePie, parseTimeline } from './mermaid-extra'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
 
@@ -28,13 +29,14 @@ type Block =
   | { type: 'funnel'; title?: string; items: { label: string; value: number }[] }
   | { type: 'waterfall'; title?: string; items: { label: string; value: number; total?: boolean }[] }
   | { type: 'gauge'; title?: string; items: { label: string; value: number; max?: number; unit?: string; lowerIsBetter?: boolean }[] }
+  | { type: 'svg'; title?: string; alt?: string; code: string; ascii?: string }
 type Visual = { title?: string; lang?: Lang; blocks: Block[] }
 type Lang = 'es' | 'en'
 
 // The few strings the mod writes itself; everything else comes from Claude, already in the user's language.
 const TEXT = {
-  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', save: 'Save SVG', copy: 'Copy SVG', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', failed: 'Export failed' },
-  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', save: 'Guardar SVG', copy: 'Copiar SVG', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', failed: 'No se pudo exportar' },
+  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy SVG', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', failed: 'Export failed' },
+  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar SVG', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', failed: 'No se pudo exportar' },
 }
 
 // Traffic-light colors for status and progress; categorical colors for everything else.
@@ -148,11 +150,96 @@ export function wrap2(s: string, n: number): string[] {
   return [first, fit(words.join(' '), n)]
 }
 
+// A picture Claude draws itself. Two layers: it is always drawn as a plain image (never in Desktop's
+// interactive frame, where it could run), and it is rebuilt, not filtered: a linear scan copies only
+// allowlisted elements and attributes into new markup. No <style> and no style attribute (CSS is too
+// rich to vet), url() only to a local #id, href only to a local #id, every & re-escaped so entities
+// cannot spell anything. Unknown elements are dropped; script-like ones with their content.
+const SVG_TAGS = new Set(`svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient
+radialGradient stop title desc clipPath mask pattern marker symbol use filter feGaussianBlur feOffset feBlend feFlood
+feComposite feMerge feMergeNode feDropShadow feColorMatrix logo`.split(/\s+/).map(t => t.toLowerCase()))
+const SKIP_BODY = new Set(['script', 'style', 'foreignobject', 'iframe', 'object', 'embed', 'audio', 'video', 'noscript'])
+const SVG_ATTRS = new Set(`id viewBox width height x y x1 y1 x2 y2 cx cy r rx ry fx fy d points fill fill-opacity fill-rule
+stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-miterlimit
+opacity transform font-family font-size font-weight font-style text-anchor dominant-baseline alignment-baseline
+letter-spacing word-spacing text-decoration textLength lengthAdjust startOffset offset stop-color stop-opacity
+gradientUnits gradientTransform spreadMethod patternUnits patternTransform preserveAspectRatio marker-start marker-mid
+marker-end markerWidth markerHeight markerUnits refX refY orient clip-path clip-rule clipPathUnits mask maskUnits filter
+filterUnits stdDeviation dx dy in in2 result mode operator values type flood-color flood-opacity rotate visibility display
+paint-order vector-effect href xlink:href xmlns xmlns:xlink name size`.split(/\s+/).map(t => t.toLowerCase()))
+const safeValue = (name: string, v: string) => {
+  if (/^(xlink:)?href$/.test(name)) return /^#[\w.-]+$/.test(v)
+  if (name === 'xmlns' || name === 'xmlns:xlink') return /^http:\/\/www\.w3\.org\/(2000\/svg|1999\/xlink)$/.test(v)
+  return !/[<>\\&]|javascript:|expression|@import/i.test(v) && !/url\(\s*(?!#[\w.-]+\s*\))/i.test(v)
+}
+const attrEsc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+export function cleanSvg(code: string): string {
+  if (code.length > 60_000) throw new Error('SVG too large')
+  const src = code.trim(), lower = src.toLowerCase()
+  const out: string[] = []
+  const attrRe = /[\s/]*([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/y
+  const open: string[] = []
+  let i = 0, root = false
+  while (i < src.length) {
+    const lt = src.indexOf('<', i)
+    if (lt < 0) { out.push(src.slice(i).replace(/</g, '&lt;')); break }
+    if (lt > i && open.length) out.push(src.slice(i, lt))
+    if (src.startsWith('<!--', lt)) { const e = src.indexOf('-->', lt); i = e < 0 ? src.length : e + 3; continue }
+    if (src[lt + 1] === '!' || src[lt + 1] === '?') { const e = src.indexOf('>', lt); i = e < 0 ? src.length : e + 1; continue }
+    const close = src[lt + 1] === '/'
+    const nm = /^[a-zA-Z][\w:.-]*/.exec(src.slice(lt + (close ? 2 : 1), lt + 80))
+    if (!nm) { if (open.length) out.push('&lt;'); i = lt + 1; continue }
+    const tag = nm[0], low = tag.toLowerCase()
+    // Attributes, read with a sticky regex (linear) until the tag ends.
+    let j = lt + (close ? 2 : 1) + tag.length
+    const attrs: string[] = []
+    let selfClose = false
+    for (;;) {
+      while (j < src.length && /\s/.test(src[j]!)) j++
+      if (j >= src.length) break
+      if (src[j] === '>') { j++; break }
+      if (src.startsWith('/>', j)) { selfClose = true; j += 2; break }
+      attrRe.lastIndex = j
+      const m = attrRe.exec(src)
+      if (!m || attrRe.lastIndex === j) { j++; continue }
+      j = attrRe.lastIndex
+      const an = m[1]!.toLowerCase(), av = m[2] ?? m[3] ?? m[4] ?? ''
+      if (SVG_ATTRS.has(an) && safeValue(an, av)) attrs.push(`${m[1]}="${attrEsc(av)}"`)
+    }
+    i = j
+    if (!close && SKIP_BODY.has(low) && !selfClose) {
+      const e = lower.indexOf(`</${low}`, i)
+      i = e < 0 ? src.length : (src.indexOf('>', e) + 1 || src.length)
+      continue
+    }
+    if (!SVG_TAGS.has(low)) continue
+    if (!root) { if (close || low !== 'svg') throw new Error('code must be one <svg> element'); root = true }
+    if (close) { if (open.at(-1) === tag) out.push(`</${open.pop()}>`); continue }
+    if (low === 'svg' && !open.length && !attrs.some(x => x.startsWith('xmlns='))) attrs.unshift('xmlns="http://www.w3.org/2000/svg"')
+    out.push(`<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}${selfClose ? '/>' : '>'}`)
+    if (!selfClose) open.push(tag)
+  }
+  if (!root) throw new Error('code must be one <svg> element')
+  while (open.length) out.push(`</${open.pop()}>`)
+  return out.join('')
+}
+
+// <logo name="docker" x y size/> becomes the official logo; an unknown name stays as its text.
+export const withLogos = (svg: string) =>
+  svg.replace(/<logo\b([^>]*?)\/?>(?:\s*<\/logo>)?/gi, (_, attrs: string) => {
+    const a: Record<string, string> = {}
+    for (const m of attrs.matchAll(/([\w-]+)\s*=\s*["']([^"']*)["']/g)) a[m[1]!] = m[2]!
+    const size = Math.min(256, Math.max(8, Number(a.size) || 24)), x = Number(a.x) || 0, y = Number(a.y) || 0
+    return logoSvg(a.name, size, x, y) ?? `<text x="${x}" y="${y + size / 2 + 4}" font-size="12" fill="${INK}">${esc(a.name ?? '')}</text>`
+  })
+
+export const customSvg = (code: string) => withLogos(cleanSvg(code))
+
 // Boxes sized to their labels (two lines at most), gaps sized to the edge labels. Without an
 // explicit `vertical`, a chain that would be wider than a chat column is drawn top to bottom.
 export function flowSvg(nodes: { id: string; label: string; icon?: string }[], edges: [string, string, string?][], vertical?: boolean): string {
   const cols = layers(nodes, edges)
-  const hasIcon = nodes.some(n => ICONS[n.icon ?? ''])
+  const hasIcon = nodes.some(n => ICONS[n.icon ?? ''] || logoName(n.icon))
   const pad = 24 + (hasIcon ? 22 : 0)
   const longest = Math.max(1, ...nodes.map(n => n.label.length))
   const bw = Math.round(Math.min(210, Math.max(120, Math.min(longest, 28) * CH + pad)))
@@ -198,12 +285,13 @@ export function flowSvg(nodes: { id: string; label: string; icon?: string }[], e
     const stroke = i % 2 ? SERIES[4] : SERIES[0]
     const full = label.get(id) ?? id
     const ico = ICONS[icon.get(id) ?? '']
-    const cx = p.x + bw / 2 + (ico ? 11 : 0)
+    const logo = ico ? undefined : logoSvg(icon.get(id), 18, p.x + 9, p.y + bh / 2 - 9)
+    const cx = p.x + bw / 2 + (ico || logo ? 11 : 0)
     const rows = wrap2(full, per)
     const y0 = p.y + bh / 2 + 4 - (rows.length - 1) * 7.5
     const text = `<text text-anchor="middle" font-size="12" fill="${INK}">${rows.map((r, k) => `<tspan x="${cx}" y="${y0 + k * 15}">${esc(r)}</tspan>`).join('')}${tip(full)}</text>`
     return `<rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="10" fill="${SERIES[0]}" fill-opacity=".10" stroke="${stroke}" stroke-width="1.5"/>` +
-      (ico ? `<svg x="${p.x + 10}" y="${p.y + bh / 2 - 8}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ico}</svg>` : '') + text
+      (ico ? `<svg x="${p.x + 10}" y="${p.y + bh / 2 - 8}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ico}</svg>` : logo ?? '') + text
   })
   return frame(w, h, `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="${INK}"/></marker></defs>${arrows.join('')}${boxes.join('')}`)
 }
@@ -502,13 +590,15 @@ export function heatText(rows: string[], cols: string[], values: number[][]): st
 
 // ---------- Mod ----------
 
-const DESCRIPTION = `Shows the user a visual block (KPIs, charts, tables, progress, diagrams) under your reply, in the terminal and VS Code.
-Use it when data reads better seen than read: comparisons, trends, task status, architectures or flows. Do not use it for short answers, and do not repeat in text what it already shows.
-Blocks: kpi{items[{label,value,delta?,icon?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]} (from/to ISO date or number), heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?}]}, board{title?,columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{title?,axes[],max?,series[{name,values[]}]}, funnel{title?,items[{label,value}]}, waterfall{title?,items[{label,value,total?}]}, gauge{title?,items[{label,value,max?,unit?,lowerIsBetter?}]}. kpi items also take trend[] (sparkline) and tone.
-Pick the block that fits the data, and vary: ranking or comparison of values -> bars; change over time -> line or kpi with trend; parts of a whole -> donut; several series per category -> gbars; plan with dates -> gantt; status of many items -> board (columns by state) or table; options scored on several criteria -> radar; options with pros and cons -> compare; stages that narrow -> funnel; how a total is built up or broken down -> waterfall; one or a few percentages against a target -> gauge; process with up to 6 steps -> flow; interactions between parts over time -> mermaid sequenceDiagram; states -> mermaid stateDiagram; ideas around a topic -> mermaid mindmap. Keep node and item labels short (under 30 characters); put detail in note or in the text.
-optional icon? on kpi, compare and flow nodes, one of: ${Object.keys(ICONS).join(' ')}.
-mermaid{title?,code}: sequence, state, class, entity-relationship, flowchart, xychart-beta, pie, mindmap or timeline diagrams in Mermaid syntax.
-Write every title, label and text in the language the user writes in, and set lang to it (es or en). Do not repeat the overall title inside a block. tone = ok|warn|bad (traffic light). progress and table status cells are colored automatically.`
+const DESCRIPTION = `Shows the user a visual under your reply, in Desktop, VS Code and the terminal.
+Use it when the content reads better seen than read: figures, comparisons, trends, status, architectures, flows, processes, layouts. Do not use it for short answers, and do not repeat in text what it already shows.
+By default draw the visual yourself with an svg block, designed for this specific content, the way a designer would make one card for it: a heading, the key figures large, the chart or diagram that fits, short annotations where they help, official logos next to every technology or brand. Choose the form from the content, not from a fixed menu, and make each one fit what it says.
+svg{title?,alt,code,ascii}: code is one <svg> with a viewBox, at most 760 wide and as tall as needed. Allowed elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter (feGaussianBlur feOffset feFlood feComposite feMerge feDropShadow feColorMatrix), title, desc. Style only with presentation attributes (fill, stroke, font-size, font-weight, opacity, transform...): <style> elements, style attributes, scripts, events, links and external images are removed. url() and href only to a local #id. font-family Inter,system-ui,sans-serif. It is shown on light and dark themes with no background: text in #8a94a3, or fills with a light text on top; series colors #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b, status #10b981 ok #f59e0b warn #ef4444 bad; rounded corners (rx 8 to 12) and soft fills (fill-opacity .1 to .15). Keep text at 11 px or more and make sure it fits its box.
+Official logos: write <logo name="docker" x="10" y="10" size="24"/> (size in px) with one of: ${[...Object.keys(LOGOS), ...Object.keys(ALIAS)].join(' ')}. Never draw a logo by hand and never use a generic icon for a brand that has one; for a brand not in the list write its name.
+ascii is always required: the same content for the terminal in plain text under 80 columns (boxes with ┌─┐│└┘, bars with █, arrows →).
+Fixed blocks, cheaper, for when a plain standard chart is all the content needs or the visual is just a table or text: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]}, heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?,icon?}]}, board{title?,columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{title?,axes[],max?,series[{name,values[]}]}, funnel{title?,items[{label,value}]}, waterfall{title?,items[{label,value,total?}]}, gauge{title?,items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{title?,code} (sequence, state, class, ER, flowchart, xychart-beta, pie, mindmap, timeline). icon? is a Lucide icon (${Object.keys(ICONS).join(' ')}) or a logo name from the list above.
+A visual can mix blocks: an svg next to a table or a text block.
+Write every title, label and text in the language the user writes in, and set lang to it (es or en). Do not repeat the overall title inside a block. tone = ok|warn|bad.`
 
 const PANE = 'visual-history'
 // Change the tag when Shown changes: it declines what an earlier version stored.
@@ -531,7 +621,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
   const isNarrow = room < 72
 
   const ico = (name: string | undefined, color: string) => {
-    const src = hasSvg && name ? iconSvg(name, color) : undefined
+    const src = hasSvg && name ? iconSvg(name, color) ?? logoSvg(name) : undefined
     return src ? <ui.Svg source={src} alt={name!} width={18} height={18} /> : null
   }
   const head = (t?: string) => (t ? <Text bold>{t}</Text> : null)
@@ -754,6 +844,23 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number) {
           </Box>
         )
       }
+      case 'svg': {
+        const alt = b.alt ?? b.title ?? L.picture
+        let pic: string
+        try {
+          pic = customSvg(b.code)
+        } catch (err) {
+          return invalid(err)
+        }
+        // Plain image on every surface, even Desktop: a drawn picture never gets the interactive frame.
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            {hasSvg ? <ui.Svg source={pic} alt={alt} /> : b.ascii ? lines(b.ascii.replace(/\s+$/gm, '').split('\n')) : <Text dimColor>{alt}</Text>}
+            {actions(i, b.title ?? alt, () => pic)}
+          </Box>
+        )
+      }
       case 'text':
         return <ui.Markdown text={b.md} />
       default:
@@ -786,7 +893,7 @@ export const register: Register = on => {
             type: 'array',
             items: {
               type: 'object',
-              properties: { type: { enum: ['kpi', 'bars', 'line', 'table', 'progress', 'flow', 'text', 'donut', 'gbars', 'gantt', 'heatmap', 'compare', 'mermaid', 'board', 'radar', 'funnel', 'waterfall', 'gauge'] } },
+              properties: { type: { enum: ['kpi', 'bars', 'line', 'table', 'progress', 'flow', 'text', 'donut', 'gbars', 'gantt', 'heatmap', 'compare', 'mermaid', 'board', 'radar', 'funnel', 'waterfall', 'gauge', 'svg'] } },
               required: ['type'],
             },
           },
