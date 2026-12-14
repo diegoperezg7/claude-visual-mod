@@ -725,12 +725,12 @@ export function heatText(rows: string[], cols: string[], values: number[][]): st
 
 const DESCRIPTION = `Shows a visual under your reply (Desktop, VS Code, terminal). Use it when content reads better seen than read: figures, comparisons, trends, status, architectures, flows. Not for short answers; do not repeat in text what it shows.
 By default design it yourself as an svg block, made for this content as a designer would make one card: the key figures large, the chart or diagram that fits, short annotations, the official logo next to every technology or brand.
-svg{alt,code,ascii,title?}: code is one <svg> with a viewBox, 760 wide at most. Elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter fe*, title, desc. Style only with attributes (fill, stroke, font-size, font-weight, opacity, transform): <style>, style=, scripts, events, links and external images are removed; url() and href only to a local #id. font-family Inter,system-ui,sans-serif. No background (light and dark themes): text #8a94a3; series #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b; status #10b981 #f59e0b #ef4444; rx 8-12, fill-opacity .1-.15. Text 11 px or more, inside its box.
+svg{alt,code,ascii,title?}: code is one <svg> with a viewBox, 760 wide at most. Elements: svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use filter fe*, title, desc. One <text> per line (Desktop drops tspan x/y). Style only with attributes (fill, stroke, font-size, font-weight, opacity, transform): <style>, style=, scripts, events, links and external images are removed; url() and href only to a local #id. font-family Inter,system-ui,sans-serif. No background (light and dark themes): text #8a94a3; series #3b82f6 #f97316 #8b5cf6 #ec4899 #64748b; status #10b981 #f59e0b #ef4444; rx 8-12, fill-opacity .1-.15. Text 11 px or more, inside its box.
 Logos: <logo name="docker" x="10" y="10" size="24"/>, name one of: ${Object.keys(LOGOS).join(' ')}. Never draw a logo by hand; a brand not listed gets its name.
 ascii (required): the same content for the terminal, 44 columns at most, boxes stacked vertically with ┌─┐│└┘ and arrows ↓ →.
 The title goes once, in the visual's title: not as block title, inside the svg or in ascii.
 Fixed blocks, cheaper, when a plain chart or table is all it needs: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{items[{label,value,tone?}]}, line{labels[],series[{name,values[]}]}, table{columns[],rows[][]}, progress{items[{label,value,max?}]}, flow{nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{center?,items[{label,value,tone?}]}, gbars{stacked?,labels[],series[]}, gantt{items[{label,from,to,tone?}]}, heatmap{rows[],cols[],values[][]}, compare{items[{title,points[],tone?,icon?}]}, board{columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{axes[],max?,series[]}, funnel{items[{label,value}]}, waterfall{items[{label,value,total?}]}, gauge{items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{code}; all take title?. icon? is a logo name or a Lucide icon: ${Object.keys(ICONS).join(' ')}.
-Blocks can be mixed. Write in the user's language and set lang (es|en). tone = ok|warn|bad.`
+Blocks can be mixed; never show the same figures twice. Write in the user's language and set lang (es|en). tone = ok|warn|bad.`
 
 const PANE = 'visual-history'
 // Change the tag when Shown changes: it declines what an earlier version stored.
@@ -879,7 +879,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
           lines(b.series.map(s => `${s.name}: ${spark(s.values)}  ${fmt(s.values[0] ?? 0)} → ${fmt(s.values.at(-1) ?? 0)}`)))
       case 'table': {
         const widths = b.columns.map((c, i) => Math.max(c.length, ...b.rows.map(r => String(r[i] ?? '').length)) + 2)
-        const fits = widths.reduce((x, y) => x + y, 0) + 2 <= room
+        const fits = hasSvg || widths.reduce((x, y) => x + y, 0) + 2 <= room
         return (
           <Box flexDirection="column">
             {head(b.title)}
@@ -912,7 +912,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
           </Box>
         )
       case 'flow':
-        return chart(i, b.title, L.flow, () => flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3 ? true : undefined), () => lines(flowText(b.nodes, b.edges)))
+        return chart(i, b.title, L.flow, () => flowSvg(b.nodes, b.edges, ((n: number) => (isNarrow && n > 3 ? true : n <= 5 ? false : undefined))(layers(b.nodes, b.edges).length)), () => lines(flowText(b.nodes, b.edges)))
       case 'donut':
         return chart(i, b.title, L.donut, () => donutSvg(b.items, b.center), () => lines(donutText(b.items, Math.max(8, Math.min(32, room - 20)))))
       case 'gbars':
@@ -1076,6 +1076,9 @@ function toPng($: any, svg: string, px: number): Promise<string | undefined> {
       const png = r.exitCode === 0 && r.stdout && !r.isStdoutTruncated ? String(r.stdout).replace(/\s+/g, '') : ''
       return png.startsWith('iVBORw0KGgo') ? png : undefined
     } catch {
+      // Timed out or did not start (the first run can be slow building the font cache): not kept,
+      // so the next redraw tries again; a conversion that ran and failed stays failed.
+      pngCache.delete(key)
       return undefined
     }
   })()
