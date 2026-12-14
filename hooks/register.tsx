@@ -19,7 +19,14 @@ type Block =
   | { type: 'gantt'; title?: string; items: { label: string; from: string | number; to: string | number; tone?: Tone }[] }
   | { type: 'heatmap'; title?: string; rows: string[]; cols: string[]; values: number[][] }
   | { type: 'compare'; title?: string; items: { title: string; points: string[]; tone?: Tone; icon?: string }[] }
-type Visual = { title?: string; blocks: Block[] }
+type Visual = { title?: string; lang?: Lang; blocks: Block[] }
+type Lang = 'es' | 'en'
+
+// The few strings the mod writes itself; everything else comes from Claude, already in the user's language.
+const TEXT = {
+  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram' },
+  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido' },
+}
 
 // Traffic-light colors for status and progress; categorical colors for everything else.
 export const TONE = { ok: '#10b981', warn: '#f59e0b', bad: '#ef4444' } as const
@@ -43,7 +50,9 @@ export function statusTone(text: string): Tone | undefined {
 const INK = '#8a94a3' // gray that reads on both light and dark backgrounds
 const esc = (s: unknown) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString('en-US') : String(+n.toFixed(2)))
+// ponytail: set per render (rendering is synchronous); pass it down if renders ever interleave.
+let locale = 'en-US'
+const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString(locale) : String(+n.toFixed(2)))
 
 // ---------- SVG (VS Code and Desktop) ----------
 
@@ -285,7 +294,7 @@ Use it when data reads better seen than read: comparisons, trends, task status, 
 Blocks: kpi{items[{label,value,delta?,icon?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]} (from/to ISO date or number), heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?}]}.
 optional icon? on kpi, compare and flow nodes, one of: ${Object.keys(ICONS).join(' ')}.
 mermaid{title?,code}: sequence, state, class, entity-relationship, flowchart or xychart-beta diagrams in Mermaid syntax.
-Do not repeat the overall title inside a block. tone = ok|warn|bad (traffic light). progress and table status cells are colored automatically.`
+Write every title, label and text in the language the user writes in, and set lang to it (es or en). Do not repeat the overall title inside a block. tone = ok|warn|bad (traffic light). progress and table status cells are colored automatically.`
 
 const isVisual = (tool: string) => /(^|__)show$/.test(tool) && tool.includes('visual')
 
@@ -301,6 +310,7 @@ export const register: Register = on => {
         type: 'object',
         properties: {
           title: { type: 'string' },
+          lang: { enum: ['es', 'en'] },
           blocks: {
             type: 'array',
             items: {
@@ -324,6 +334,8 @@ export const register: Register = on => {
     if (!isVisual(e.props.tool) || e.props.isErrored) return next(e)
     const v = e.props.input as Visual
     if (!v || !Array.isArray(v.blocks)) return next(e)
+    const L = TEXT[v.lang === 'es' ? 'es' : 'en']
+    locale = L.locale
     const ui = $.ui.resolve(e) as any
     const { Box, Text } = ui
     const hasSvg = e.surface === 'vscode' || e.surface === 'desktop'
@@ -364,7 +376,7 @@ export const register: Register = on => {
             </Box>
           )
         case 'bars':
-          if (hasSvg) return <Box flexDirection="column">{head(b.title)}{svg(barsSvg(b.items), b.title ?? 'Bar chart')}</Box>
+          if (hasSvg) return <Box flexDirection="column">{head(b.title)}{svg(barsSvg(b.items), b.title ?? L.bar)}</Box>
           {
             const width = Math.max(8, Math.min(48, room - Math.max(...b.items.map(it => it.label.length)) - 10))
             const toneOf = (k: number) => { const t = b.items[k]?.tone; return t && TONE[t] ? TONE[t] : SERIES[0] }
@@ -380,7 +392,7 @@ export const register: Register = on => {
             <Box flexDirection="column">
               {head(b.title)}
               {hasSvg
-                ? svg(lineSvg(b.labels, b.series), b.title ?? 'Line chart')
+                ? svg(lineSvg(b.labels, b.series), b.title ?? L.line)
                 : lines(b.series.map(s => `${s.name}: ${spark(s.values)}  ${fmt(s.values[0] ?? 0)} → ${fmt(s.values.at(-1) ?? 0)}`))}
             </Box>
           )
@@ -419,15 +431,15 @@ export const register: Register = on => {
             </Box>
           )
         case 'flow':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3), b.title ?? 'Flow diagram') : lines(flowText(b.nodes, b.edges))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3), b.title ?? L.flow) : lines(flowText(b.nodes, b.edges))}</Box>
         case 'donut':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(donutSvg(b.items, b.center), b.title ?? 'Donut chart') : lines(donutText(b.items, Math.max(8, Math.min(32, room - 20))))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(donutSvg(b.items, b.center), b.title ?? L.donut) : lines(donutText(b.items, Math.max(8, Math.min(32, room - 20))))}</Box>
         case 'gbars':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(gbarsSvg(b.labels, b.series, b.stacked), b.title ?? 'Grouped bar chart') : lines(gbarsText(b.labels, b.series))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(gbarsSvg(b.labels, b.series, b.stacked), b.title ?? L.gbars) : lines(gbarsText(b.labels, b.series))}</Box>
         case 'gantt':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(ganttSvg(b.items), b.title ?? 'Timeline') : lines(ganttText(b.items, Math.max(10, Math.min(48, room - 32))))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(ganttSvg(b.items), b.title ?? L.gantt) : lines(ganttText(b.items, Math.max(10, Math.min(48, room - 32))))}</Box>
         case 'heatmap':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(heatSvg(b.rows, b.cols, b.values), b.title ?? 'Heatmap') : lines(heatText(b.rows, b.cols, b.values))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(heatSvg(b.rows, b.cols, b.values), b.title ?? L.heat) : lines(heatText(b.rows, b.cols, b.values))}</Box>
         case 'compare':
           return (
             <Box flexDirection="column">
@@ -453,12 +465,12 @@ export const register: Register = on => {
               picture = undefined
             }
           }
-          if (picture) return <Box flexDirection="column">{head(b.title)}{svg(picture, b.title ?? 'Diagram')}</Box>
+          if (picture) return <Box flexDirection="column">{head(b.title)}{svg(picture, b.title ?? L.diagram)}</Box>
           let ascii: string
           try {
             ascii = renderMermaidASCII(b.code, { colorMode: 'none' })
           } catch (err) {
-            return <Text color={TONE.bad}>Invalid diagram: {String((err as Error)?.message ?? err).slice(0, 120)}</Text>
+            return <Text color={TONE.bad}>{L.invalid}: {String((err as Error)?.message ?? err).slice(0, 120)}</Text>
           }
           return <Box flexDirection="column">{head(b.title)}{lines(ascii.replace(/\s+$/gm, '').split('\n'))}</Box>
         }

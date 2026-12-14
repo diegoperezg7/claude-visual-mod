@@ -130,3 +130,13 @@ test('mermaid with dagre: state, class, ER and subgraph flowchart render as SVG 
     await ui.unmount()
   }
 })
+
+test('lang switches the mod strings and number format', async $ => {
+  const make = (lang: 'es' | 'en') => ({ lang, blocks: [{ type: 'mermaid', code: 'not mermaid' }, { type: 'bars', items: [{ label: 'Total', value: 15000 }] }] })
+  for (const [lang, err, num] of [['es', /Diagrama no valido/, /15\.000$/], ['en', /Invalid diagram/, /15,000$/]] as const) {
+    const ui = await $.ui.mount({ ...row('terminal'), props: { ...row('terminal').props, input: make(lang) } } as any)
+    expect(await ui.find({ type: 'Text', text: err })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: num })).toBeTruthy()
+    await ui.unmount()
+  }
+})
