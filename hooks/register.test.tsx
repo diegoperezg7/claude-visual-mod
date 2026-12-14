@@ -167,18 +167,28 @@ test('export: Save SVG writes a file with a solid background, on every surface',
     expect(w.text.startsWith('<svg')).toBe(true)
     expect(w.text).toContain('fill="#ffffff"')
   }
-  expect(ran[0]?.[0]).toBe('rsvg-convert')
-  expect(written[0]!.path.endsWith(String(ran[0]?.at(-1)))).toBe(true)
+  const exported = ran.filter(r => r[0] === 'rsvg-convert')
+  expect(exported.length).toBe(3)
+  expect(written[0]!.path.endsWith(String(exported[0]?.at(-1)))).toBe(true)
 })
 
-test('export: Copy SVG puts the SVG on the clipboard', async ($, on) => {
-  const copied: string[] = []
+test('export: Copy image puts a PNG on the clipboard, or the SVG code where it cannot', async ($, on) => {
+  const copied: string[] = [], toasts: string[] = []
+  let exitCode = 0, ran = ''
   on('ui.copy', (_, e) => { copied.push(e.text); return { value: { isCopied: true } } as any })
+  on('ui.toast', (_, e: any) => { toasts.push(String(e.text ?? e)); return { value: {} } as any })
+  on('process.run', (_, e) => { ran = e.argv.join(' '); return { value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as any })
   const ui = await $.ui.mount(chartRow('vscode', sales) as any)
+  await ui.press({ key: 'copy-0' })
+  expect(ran).toContain('osascript')
+  expect(copied.length).toBe(0)
+  exitCode = 1
   await ui.press({ key: 'copy-0' })
   await ui.unmount()
   expect(copied.length).toBe(1)
   expect(copied[0]).toContain('<svg')
+  expect(toasts[0]).toContain('Image copied')
+  expect(toasts[1]).toContain('SVG copied')
 })
 
 test('hover: interactive with tooltips on Desktop, plain image in VS Code', async $ => {
@@ -380,4 +390,25 @@ test('svg block in a narrow terminal: wide ascii lines are cut, never wrapped', 
   expect([...String(t?.text)].length).toBeLessThanOrEqual(32)
   expect(String(t?.text).endsWith('…')).toBe(true)
   await ui.unmount()
+})
+
+test('terminal with pictures: each chart becomes a PNG Image sized from the cell size', async ($, on) => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAABmJLR0QA/wD/AP+gvaeTAAAAFklEQVQImWO0bvrGwMDAxMDAwMDAAAAT0wG366UPPQAAAABJRU5ErkJggg=='
+  let calls = 0
+  on('state.get', { plugin: 'engine' } as any, () => ({ value: { value: { width: 10, height: 20 }, version: 1 } }) as any)
+  on('process.run', (_, e) => { calls++; return { value: { exitCode: 0, stdout: e.argv.join(' ').includes('rsvg-convert') ? png : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as any })
+  const input = { blocks: [
+    { type: 'bars', title: 'Ventas', items: [{ label: 'A', value: 3 }, { label: 'B', value: 5 }] },
+    { type: 'svg', alt: 'Arquitectura', code: '<svg viewBox="0 0 600 300"><rect width="10" height="10"/></svg>', ascii: '[A] -> [B]' },
+  ] }
+  const ui = await $.ui.mount(chartRow('terminal', input, 100) as any)
+  const imgs = await ui.findAll({ type: 'Image' } as any)
+  expect(imgs.length).toBe(2)
+  const svgImg = imgs.find((n: any) => n.props.alt === 'Arquitectura') as any
+  expect(svgImg.props.source.png).toBe(png)
+  expect(svgImg.props.columns).toBe(60)
+  expect(svgImg.props.rows).toBe(15)
+  expect(await ui.find({ type: 'Text', text: /\[A\] -> \[B\]/ })).toBeFalsy()
+  await ui.unmount()
+  expect(calls).toBe(2)
 })

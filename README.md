@@ -47,6 +47,8 @@ Bundled, no network needed. Claude puts them next to every technology or brand i
 
 ### In the terminal
 
+In a terminal that draws pictures (kitty, Ghostty) and with [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) installed (`brew install librsvg`), every chart, diagram and designed visual is shown as the same picture as in VS Code, sized to the panel. Anywhere else it is drawn as text:
+
 ```
 Login    ████████████████████████████ 100
 Payments █████████████████████ 75
@@ -137,7 +139,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 
 **History pane.** `/visual` opens a side pane with every chart of the session, newest first, each with its export buttons. Useful to get back to a chart without scrolling the chat.
 
-**Export.** Every chart has two small buttons, *Save SVG* and *Copy SVG*, in Desktop, VS Code and the terminal (where the chart is shown as text, the SVG is still built). *Save SVG* writes `visual-export/<title>-<time>.svg` in the project folder, with a white background so it pastes cleanly into emails and documents. If [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) is installed (`brew install librsvg`), a 2x PNG is saved next to it. Add `visual-export/` to your project's `.gitignore` if you do not want to commit exports.
+**Export.** Every chart has two small buttons, *Save SVG* and *Copy image*, in Desktop, VS Code and the terminal (where the chart is shown as text, the SVG is still built). *Copy image* puts the picture itself on the clipboard as a 2x PNG with a white background, ready to paste into a chat, an email or a document (macOS with `rsvg-convert`); elsewhere it copies the SVG code. *Save SVG* writes `visual-export/<title>-<time>.svg` in the project folder, with a white background so it pastes cleanly into emails and documents. If [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) is installed (`brew install librsvg`), a 2x PNG is saved next to it. Add `visual-export/` to your project's `.gitignore` if you do not want to commit exports.
 
 ---
 
@@ -164,7 +166,7 @@ docs/                  images for this README
 
 ```bash
 claude plugin validate .   # manifest, module and marketplace
-claude plugin test .       # 21 tests in terminal, VS Code and Desktop
+claude plugin test .       # 22 tests in terminal, VS Code and Desktop
 ```
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).
