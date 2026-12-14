@@ -7,3 +7,12 @@ beautiful-mermaid 1.1.3 with its `src/elk-instance.ts` replaced by `vendor-src/e
 2. Copy `node_modules/beautiful-mermaid/src` and replace `src/elk-instance.ts` with the one in this folder.
 3. Put `export { renderMermaidSVG, renderMermaidASCII } from "./src/index.ts"` in `entry.js`.
 4. `npx esbuild@0.25.0 entry.js --bundle --format=esm --platform=neutral --main-fields=module,main --minify --outfile=mermaid.js`
+
+# How hooks/logos.ts is built
+
+`node vendor-src/logos.mjs <simple-icons package dir> <svg dir>`
+
+- `<simple-icons package dir>`: `npm pack simple-icons` unpacked (built with 16.41.0). The list of slugs is in the script.
+- `<svg dir>`: full-color SVGs from svgl for brands Simple Icons does not carry (Microsoft, Azure, AWS, OpenAI, Slack, Salesforce, Java, C#), named `<slug>-light.svg`.
+
+Near-black marks are drawn in the mod's gray so they read on dark themes.

@@ -311,3 +311,40 @@ test('history pane: each chart call is kept and drawn in the pane, on every surf
     await ui.unmount()
   }
 })
+
+test('svg block: active content removed, <logo> drawn as the official logo, ascii in the terminal', async $ => {
+  const input = {
+    blocks: [{
+      type: 'svg', title: 'Arquitectura', alt: 'Front a API',
+      code: '<svg viewBox="0 0 300 60" onload="alert(1)"><script>alert(2)</script><a href="https://x.io"><rect width="10" height="10" fill="url(https://x.io/a)"/></a><image href="https://x.io/p.png"/><logo name="Docker" x="10" y="10" size="32"/><logo name="nope" x="60" y="10"/><scr<a>ipt>alert(3)</scr<a>ipt><animate attributeName="href" to="javascript:alert(4)"/><style>@import "https://x.io/a.css";</style><foreignObject><div onclick="alert(5)">x</div></foreignObject></svg>',
+      ascii: '[Docker] -> [API]',
+    }],
+  }
+  const ui = await $.ui.mount(chartRow('desktop', input) as any)
+  const src = String((await ui.find({ type: 'Svg' }))?.props.source)
+  for (const bad of ['onload', 'onclick', '<script', '<animate', '<style', 'foreignObject', 'javascript:', 'https://', '<a ']) expect(src).not.toContain(bad)
+  expect((await ui.find({ type: 'Svg' }))?.props.isInteractive).toBeFalsy()
+  expect(src).toContain('xmlns="http://www.w3.org/2000/svg"')
+  expect(src).toContain('fill="#6172FF"')
+  expect(src).toContain('>nope</text>')
+  await ui.unmount()
+  const term = await $.ui.mount(chartRow('terminal', input) as any)
+  expect((await term.find({ type: 'Text', text: /Docker/ }))?.text).toBe('[Docker] -> [API]')
+  await term.unmount()
+})
+
+test('a flow node or KPI that names a brand gets its official logo', async $ => {
+  const input = {
+    blocks: [
+      { type: 'kpi', items: [{ label: 'Contenedores', value: 12, icon: 'docker' }] },
+      { type: 'flow', nodes: [{ id: 'a', label: 'Front', icon: 'react' }, { id: 'b', label: 'DB', icon: 'Postgres' }], edges: [['a', 'b']] },
+    ],
+  }
+  const ui = await $.ui.mount(chartRow('vscode', input) as any)
+  const svgs = (await ui.findAll({ type: 'Svg' } as any)).map((n: any) => String(n.props.source))
+  expect(svgs.some(s => s.includes('#6172FF'))).toBe(true)
+  const flow = svgs.find(s => s.includes('<rect'))!
+  expect(flow).toContain('#61DAFB')
+  expect(flow).toContain('#4169E1')
+  await ui.unmount()
+})
