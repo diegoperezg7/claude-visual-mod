@@ -1,0 +1,5 @@
+{
+  "name": "claude-visual",
+  "owner": { "name": "Diego Pérez" },
+  "plugins": [{ "name": "visual", "source": "./" }]
+}
