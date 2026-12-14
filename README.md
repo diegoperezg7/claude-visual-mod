@@ -47,7 +47,7 @@ Bundled, no network needed. Claude puts them next to every technology or brand i
 
 ### In the terminal
 
-In a terminal that draws pictures (kitty, Ghostty) and with [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) installed (`brew install librsvg`), every chart, diagram and designed visual is shown as the same picture as in VS Code, as wide as the panel (within the window's height) and redrawn when the window is resized. Anywhere else it is drawn as text:
+In a terminal that draws pictures (kitty, Ghostty) and with [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) installed (`brew install librsvg`), every block but plain text is a picture: charts, diagrams and designed visuals look as in VS Code, and KPI cards, tables, progress, comparisons and boards are drawn as pictures too, each as wide as the panel (within the window's height) and redrawn when the window is resized. Anywhere else it is drawn as text:
 
 ```
 Login    ████████████████████████████ 100
@@ -166,7 +166,7 @@ docs/                  images for this README
 
 ```bash
 claude plugin validate .   # manifest, module and marketplace
-claude plugin test .       # 25 tests in terminal, VS Code and Desktop
+claude plugin test .       # 26 tests in terminal, VS Code and Desktop
 ```
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).

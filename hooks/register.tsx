@@ -279,7 +279,7 @@ export function flowSvg(nodes: { id: string; label: string; icon?: string }[], e
   const icon = new Map(nodes.map(n => [n.id, n.icon]))
   const arrows = edges.filter(([a, b]) => pos.has(a) && pos.has(b)).map(([a, b, lb]) => {
     const p = pos.get(a)!, q = pos.get(b)!
-    let d: string, tx: number, ty: number, room: number
+    let d: string, tx: number, ty: number, room: number, anchor = 'start'
     if (vert) {
       const x1 = p.x + bw / 2, y1 = p.y + bh, x2 = q.x + bw / 2, y2 = q.y
       d = y2 > y1
@@ -291,9 +291,13 @@ export function flowSvg(nodes: { id: string; label: string; icon?: string }[], e
       d = x2 > x1
         ? `M${x1},${y1} C${x1 + gx / 2},${y1} ${x2 - gx / 2},${y2} ${x2 - 2},${y2}`
         : `M${p.x + bw / 2},${p.y + bh} C${p.x + bw / 2},${p.y + bh + 30} ${q.x + bw / 2},${q.y + bh + 30} ${q.x + bw / 2},${q.y + bh}`
-      tx = (x1 + x2) / 2; ty = Math.min(y1, y2) - 6; room = Math.max(4, Math.floor((gx - 8) / 6))
+      // Beside the end with a single edge, so labels of edges that meet or split do not pile up.
+      const split = edges.filter(e => e[0] === a).length > 1
+      tx = split ? x2 - 6 : x1 + 6; ty = (split ? y2 : y1) - 6; room = Math.max(4, Math.floor((gx - 8) / 6))
+      anchor = x2 > x1 ? (split ? 'end' : 'start') : 'middle'
+      if (x2 <= x1) { tx = (x1 + x2) / 2; ty = Math.min(y1, y2) - 6 }
     }
-    const t = lb ? `<text x="${tx}" y="${ty}" text-anchor="${vert ? 'start' : 'middle'}" font-size="10" fill="${INK}">${esc(fit(lb, room))}${tip(lb)}</text>` : ''
+    const t = lb ? `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="10" fill="${INK}">${esc(fit(lb, room))}${tip(lb)}</text>` : ''
     return `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.5" marker-end="url(#a)"/>${t}`
   })
   const boxes = [...pos].map(([id, p], i) => {
@@ -304,7 +308,8 @@ export function flowSvg(nodes: { id: string; label: string; icon?: string }[], e
     const cx = p.x + bw / 2 + (ico || logo ? 11 : 0)
     const rows = wrap2(full, per)
     const y0 = p.y + bh / 2 + 4 - (rows.length - 1) * 7.5
-    const text = `<text text-anchor="middle" font-size="12" fill="${INK}">${rows.map((r, k) => `<tspan x="${cx}" y="${y0 + k * 15}">${esc(r)}</tspan>`).join('')}${tip(full)}</text>`
+    // One <text> per line: Desktop's frame loses tspan positions and runs the lines together.
+    const text = rows.map((r, k) => `<text x="${cx}" y="${y0 + k * 15}" text-anchor="middle" font-size="12" fill="${INK}">${esc(r)}${k ? '' : tip(full)}</text>`).join('')
     return `<rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="10" fill="${SERIES[0]}" fill-opacity=".10" stroke="${stroke}" stroke-width="1.5"/>` +
       (ico ? `<svg x="${p.x + 10}" y="${p.y + bh / 2 - 8}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ico}</svg>` : logo ?? '') + text
   })
@@ -526,6 +531,114 @@ export function gaugeSvg(items: { label: string; value: number; max?: number; un
 
 // ---------- Text (terminal) ----------
 
+// ---------- Box blocks as pictures (terminals that draw images) ----------
+// kpi, table, progress, compare and board are native boxes everywhere else; in a terminal that
+// draws pictures they become one image each, so the whole visual reads as pictures.
+
+// Lucide icon or official logo at (x, y), 16 px; nothing for an unknown name.
+const glyph = (name: string | undefined, x: number, y: number, color: string) =>
+  name && ICONS[name]
+    ? `<svg x="${x}" y="${y}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`
+    : (logoSvg(name, 16, x, y) ?? '')
+// Words in lines of at most n characters.
+const wrapN = (s: string, n: number) => {
+  const out: string[] = []
+  for (const w of s.split(/\s+/)) {
+    const last = out.at(-1)
+    if (last !== undefined && last.length + 1 + w.length <= n) out[out.length - 1] = `${last} ${w}`
+    else out.push(w.length > n ? fit(w, n) : w)
+  }
+  return out
+}
+const toneOr = (t: Tone | undefined, d: string) => (t && TONE[t]) || d
+
+export function kpiSvg(items: Kpi[]): string {
+  const per = Math.min(4, items.length), cw = 200, ch = 92, gap = 12
+  const cards = items.map((k, i) => {
+    const x = (i % per) * (cw + gap), y = Math.floor(i / per) * (ch + gap)
+    const has = k.icon && (ICONS[k.icon] || logoName(k.icon))
+    return `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${ch - 2}" rx="10" fill="${FRAME}" fill-opacity=".08" stroke="${FRAME}"/>` +
+      glyph(k.icon, x + 12, y + 12, FRAME) +
+      `<text x="${x + (has ? 34 : 12)}" y="${y + 25}" font-size="12" fill="${INK}">${esc(fit(k.label, has ? 20 : 23))}</text>` +
+      `<text x="${x + 12}" y="${y + 58}" font-size="24" font-weight="700" fill="${toneOr(k.tone, INK)}">${esc(fit(String(k.value), k.trend && k.trend.length > 1 ? 6 : 12))}</text>` +
+      (k.delta ? `<text x="${x + 12}" y="${y + 78}" font-size="12" fill="${k.delta.trim().startsWith('-') ? TONE.bad : TONE.ok}">${esc(fit(k.delta, 24))}</text>` : '') +
+      (k.trend && k.trend.length > 1 ? sparkSvg(k.trend, toneOr(k.tone, SERIES[0]!)).replace('<svg ', `<svg x="${x + cw - 106}" y="${y + 34}" `) : '')
+  })
+  return frame(per * cw + (per - 1) * gap, Math.ceil(items.length / per) * (ch + gap) - gap, cards.join(''))
+}
+
+export function tableSvg(columns: string[], rows: (string | number)[][]): string {
+  const cap = Math.max(10, Math.floor(96 / Math.max(1, columns.length)))
+  const chars = columns.map((c, i) => Math.min(cap, Math.max(c.length, ...rows.map(r => String(r[i] ?? '').length))))
+  const dots = columns.map((_, i) => rows.some(r => statusTone(String(r[i] ?? ''))))
+  const ws = chars.map((n, i) => Math.round(n * 7.8 + 24 + (dots[i] ? 12 : 0)))
+  const w = ws.reduce((a, b) => a + b, 0), rh = 28, h = (rows.length + 1) * rh + 2
+  const xs = ws.map((_, i) => ws.slice(0, i).reduce((a, b) => a + b, 0))
+  const cell = (v: unknown, i: number, y: number, bold = false) => {
+    const t = String(v ?? ''), tone = bold ? undefined : statusTone(t)
+    const dot = tone ? `<circle cx="${xs[i]! + 15}" cy="${y - 4}" r="4" fill="${TONE[tone]}"/>` : ''
+    return dot + `<text x="${xs[i]! + (tone ? 24 : 12)}" y="${y}" font-size="13"${bold ? ' font-weight="700"' : ''} fill="${INK}">${esc(fit(t, chars[i]!))}${t.length > chars[i]! ? tip(t) : ''}</text>`
+  }
+  const body = rows.map((r, k) => {
+    const y = (k + 1) * rh
+    return `<line x1="0" x2="${w}" y1="${y + 1}" y2="${y + 1}" stroke="${INK}" stroke-opacity=".3"/>` + columns.map((_, i) => cell(r[i], i, y + 19)).join('')
+  })
+  return frame(w, h, `<rect x="0" y="1" width="${w}" height="${rh}" rx="6" fill="${FRAME}" fill-opacity=".15"/>` + columns.map((c, i) => cell(c, i, 20, true)).join('') + body.join(''))
+}
+
+export function progressSvg(items: { label: string; value: number; max?: number }[]): string {
+  const w = 560, row = 30, labelW = 170, barW = w - labelW - 60
+  return frame(w, items.length * row + 4, items.map((p, i) => {
+    const y = 4 + i * row, max = p.max ?? 100, pct = Math.max(0, Math.min(1, p.value / (max || 1)))
+    return `<text x="${labelW - 10}" y="${y + 17}" text-anchor="end" font-size="13" fill="${INK}">${esc(fit(p.label, 22))}</text>` +
+      `<rect x="${labelW}" y="${y + 5}" width="${barW}" height="14" rx="7" fill="${INK}" fill-opacity=".2"/>` +
+      `<rect x="${labelW}" y="${y + 5}" width="${Math.max(pct ? 7 : 0, pct * barW)}" height="14" rx="7" fill="${TONE[levelTone(p.value, max)]}"/>` +
+      `<text x="${labelW + barW + 10}" y="${y + 17}" font-size="12" fill="${INK}">${Math.round(pct * 100)}%</text>`
+  }).join(''))
+}
+
+const colW = (n: number) => Math.max(120, Math.min(260, Math.floor(760 / Math.max(1, n)) - 12))
+// Cards in columns (compare and board): each column a title and a stack of wrapped text cards.
+function columnsSvg(cols: { title: string; color: string; icon?: string; count?: number; cards: { lines: string[]; note?: string[]; color: string }[]; bullets?: boolean }[]): string {
+  const per = cols.length, cw = colW(per), gap = 12
+  let h = 0
+  const out = cols.map((c, i) => {
+    const x = i * (cw + gap)
+    let y = 4
+    const g = glyph(c.icon, x + 2, y + 2, c.color)
+    const title = (g || `<circle cx="${x + 7}" cy="${y + 10}" r="4" fill="${c.color}"/>`) +
+      `<text x="${x + (g ? 24 : 18)}" y="${y + 15}" font-size="13" font-weight="700" fill="${INK}">${esc(fit(c.title, 28))}${c.count !== undefined ? `<tspan dx="6" font-weight="400" fill-opacity=".7">${c.count}</tspan>` : ''}</text>`
+    y += 26
+    const cards = c.cards.map(k => {
+      const lh = 16, n = k.lines.length + (k.note?.length ?? 0), ch = n * lh + 14
+      const t = `<rect x="${x + 1}" y="${y}" width="${cw - 2}" height="${ch}" rx="8" fill="${k.color}" fill-opacity=".08" stroke="${k.color}"/>` +
+        k.lines.map((l, j) => `<text x="${x + 10}" y="${y + 19 + j * lh}" font-size="12" fill="${INK}">${esc(l)}</text>`).join('') +
+        (k.note ?? []).map((l, j) => `<text x="${x + 10}" y="${y + 19 + (k.lines.length + j) * lh}" font-size="11" fill="${INK}" fill-opacity=".75">${esc(l)}</text>`).join('')
+      y += ch + 8
+      return t
+    })
+    h = Math.max(h, y)
+    return title + cards.join('')
+  })
+  return frame(per * cw + (per - 1) * gap, h, out.join(''))
+}
+
+export function compareSvg(items: { title: string; points: string[]; tone?: Tone; icon?: string }[]): string {
+  const n = Math.floor((colW(items.length) - 20) / 6.6)
+  return columnsSvg(items.map(c => {
+    const color = toneOr(c.tone, FRAME)
+    return { title: c.title, color, icon: c.icon, cards: [{ color, lines: c.points.flatMap(p => wrapN(`• ${p}`, n)) }] }
+  }))
+}
+
+export function boardSvg(columns: { title: string; tone?: Tone; items: { title: string; note?: string; tone?: Tone }[] }[]): string {
+  const n = Math.floor((colW(columns.length) - 20) / 6.6)
+  return columnsSvg(columns.map(c => {
+    const color = TONE[(c.tone ?? statusTone(c.title)) as Tone] ?? FRAME
+    return { title: c.title, color, count: c.items.length, cards: c.items.map(it => ({ color: toneOr(it.tone, color), lines: wrapN(it.title, n), note: it.note ? wrapN(it.note, n + 2) : undefined })) }
+  }))
+}
+
 export function barsText(items: { label: string; value: number }[], width = 32): string[] {
   const max = Math.max(...items.map(i => i.value), 0) || 1
   const lw = Math.max(...items.map(i => i.label.length))
@@ -725,7 +838,18 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
   }
   const lines = (ls: string[]) => <Box flexDirection="column">{ls.map(l => <Text mono>{l}</Text>)}</Box>
 
+  const boxPic = (title: string | undefined, alt: string, make: () => string) => {
+    const p = pics && !hasSvg ? picture(make(), title ?? alt) : undefined
+    return p ? <Box flexDirection="column">{head(title)}{p}</Box> : undefined
+  }
   const draw = (b: Block, i: number): any => {
+    const asPic = b.type === 'kpi' ? boxPic(undefined, 'KPI', () => kpiSvg(b.items))
+      : b.type === 'table' ? boxPic(b.title, b.title ?? 'Table', () => tableSvg(b.columns, b.rows))
+      : b.type === 'progress' ? boxPic(b.title, b.title ?? 'Progress', () => progressSvg(b.items))
+      : b.type === 'compare' ? boxPic(b.title, b.title ?? 'Compare', () => compareSvg(b.items))
+      : b.type === 'board' ? boxPic(b.title, b.title ?? 'Board', () => boardSvg(b.columns))
+      : undefined
+    if (asPic) return asPic
     switch (b.type) {
       case 'kpi':
         return (
@@ -842,7 +966,8 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
             {head(b.title)}
             <Box flexDirection={isNarrow ? 'column' : 'row'} flexWrap="wrap" gap="md">
               {b.items.map(c => (
-                <Box flexDirection="column" borderStyle="round" borderColor={(c.tone && TONE[c.tone]) || FRAME} paddingX="md" flexGrow={1}>
+                <Box flexDirection="column" borderStyle="round" borderColor={(c.tone && TONE[c.tone]) || FRAME} paddingX="md" flexGrow={1}
+                  width={hasSvg && !isNarrow && b.items.length > 1 ? `${Math.floor(96 / Math.min(3, b.items.length))}%` : undefined}>
                   <Box flexDirection="row" gap="sm" alignItems="center">{ico(c.icon, (c.tone && TONE[c.tone]) || FRAME)}<Text bold>{c.title}</Text></Box>
                   {c.points.map(pt => <Text>• {pt}</Text>)}
                 </Box>
