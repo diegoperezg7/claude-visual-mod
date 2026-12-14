@@ -21,7 +21,7 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 
 ## What it does
 
-It gives Claude a tool, `show`, that draws a visual block under its reply whenever data reads better seen than read. Claude only sends the data and the mod does the drawing, so a chart costs 100 to 400 output tokens and Claude only gets the word "Shown." back.
+It gives Claude a tool, `show`, that draws a visual under its reply whenever content reads better seen than read. By default Claude designs each visual for its content as an SVG (with official logos), and falls back to the fixed blocks below when a plain chart is all it needs. A designed visual costs roughly 1,500 to 4,000 output tokens; a fixed block, where Claude only sends the data, 100 to 400. Either way Claude only gets the word "Shown." back.
 
 Every chart can be saved or copied as SVG (and PNG) from Desktop, VS Code or the terminal, and in Claude Desktop hovering a chart shows its exact values.
 
@@ -117,7 +117,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 | `gauge` | One or a few percentages against a target | SVG | Colored bars |
 | `flow` | Boxes and arrows with icons | SVG | Step list |
 | `mermaid` | Sequence, state, class, ER, flowchart, xychart, pie, mindmap, timeline | SVG | Box-drawing text or list |
-| `svg` | A picture Claude draws itself when no block fits, with `<logo name="docker" .../>` for official logos | SVG (cleaned) | Its `ascii` version, or its description |
+| `svg` | **The default.** A visual Claude designs for the content of each reply, with `<logo name="docker" .../>` for official logos | SVG (rebuilt from an allowlist, static) | Its `ascii` version |
 | `text` | Markdown | Markdown | Markdown |
 
 **Colors.** Traffic light for status and progress (green, amber, red); blue, orange, violet, pink, slate and indigo for series. Every `kpi`, `compare` item and `flow` node can take an `icon`: one of the 48 names in the icons image, or the official logo of one of 103 technologies and brands (`docker`, `postgres`, `azure`, `aws`, `openai`, `n8n`, `sap`...). Logos are bundled, so they need no network. In the `svg` block scripts, event handlers, embedded documents and external links are removed before it is drawn. Status words are recognized in English and Spanish.
