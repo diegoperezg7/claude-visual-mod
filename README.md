@@ -12,6 +12,7 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 ![Mermaid](https://img.shields.io/badge/Mermaid-9_diagram_types-FF3670?logo=mermaid&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-mod-3178C6?logo=typescript&logoColor=white)
 ![Lucide](https://img.shields.io/badge/Lucide-48_icons-F56565?logo=lucide&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-10b981)
 
 </div>
 
@@ -20,6 +21,8 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 ## What it does
 
 It gives Claude a tool, `show`, that draws a visual block under its reply whenever data reads better seen than read. Claude only sends the data and the mod does the drawing, so a chart costs 100 to 400 output tokens and Claude only gets the word "Shown." back.
+
+Every chart can be saved or copied as SVG (and PNG) from Desktop, VS Code or the terminal, and in Claude Desktop hovering a chart shows its exact values.
 
 It works in English and Spanish: Claude writes the labels in the language you write in and sets `lang`, which also switches the mod's own strings and number format (15,000 or 15.000).
 
@@ -146,6 +149,6 @@ claude plugin test .       # 13 tests in terminal, VS Code and Desktop
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).
 
-## Third-party licenses
+## License
 
-[beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT), [dagre](https://github.com/dagrejs/dagre) and graphlib (MIT), [entities](https://github.com/fb55/entities) (BSD-2-Clause), [Lucide](https://lucide.dev) (ISC). Full texts in `hooks/vendor/LICENSES.txt` and `hooks/icons.ts`. The Claude Code logo comes from [Simple Icons](https://simpleicons.org) (CC0) and is a trademark of Anthropic.
+[MIT](LICENSE). Third-party code keeps its own license: [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT), [dagre](https://github.com/dagrejs/dagre) and graphlib (MIT), [entities](https://github.com/fb55/entities) (BSD-2-Clause), [Lucide](https://lucide.dev) (ISC). Full texts in `hooks/vendor/LICENSES.txt` and `hooks/icons.ts`. The Claude Code logo comes from [Simple Icons](https://simpleicons.org) (CC0) and is a trademark of Anthropic.

@@ -1,1 +1,1 @@
-{ "name": "visual", "version": "0.3.0", "description": "Visual replies for Claude Code: KPIs, charts, tables, progress, Mermaid diagrams and icons in VS Code, Desktop and the terminal" }
+{"name": "visual", "version": "0.3.0", "description": "Visual replies for Claude Code: KPIs, charts, tables, progress, Mermaid diagrams and icons in VS Code, Desktop and the terminal", "license": "MIT"}
