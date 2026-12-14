@@ -12,6 +12,7 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 ![Mermaid](https://img.shields.io/badge/Mermaid-9_diagram_types-FF3670?logo=mermaid&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-mod-3178C6?logo=typescript&logoColor=white)
 ![Lucide](https://img.shields.io/badge/Lucide-48_icons-F56565?logo=lucide&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-10b981)
 
 </div>
 
@@ -20,6 +21,8 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 ## What it does
 
 It gives Claude a tool, `show`, that draws a visual block under its reply whenever data reads better seen than read. Claude only sends the data and the mod does the drawing, so a chart costs 100 to 400 output tokens and Claude only gets the word "Shown." back.
+
+Every chart can be saved or copied as SVG (and PNG) from Desktop, VS Code or the terminal, and in Claude Desktop hovering a chart shows its exact values.
 
 It works in English and Spanish: Claude writes the labels in the language you write in and sets `lang`, which also switches the mod's own strings and number format (15,000 or 15.000).
 
@@ -96,7 +99,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 
 | Block | Use it for | VS Code / Desktop | Terminal |
 |---|---|---|---|
-| `kpi` | Key figures with change and icon | Cards | Cards |
+| `kpi` | Key figures with change, icon, color and trend sparkline | Cards | Cards with `▁▄█` trend |
 | `bars` | Comparing values, with a traffic-light `tone` | SVG | `█` bars |
 | `line` | One or more series over time | SVG | `▁▄█` sparkline |
 | `gbars` | Grouped or stacked bars | SVG | Values per group |
@@ -106,15 +109,24 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 | `table` | Table; status cells get a traffic-light dot | Table | Table or list |
 | `progress` | Progress, colored automatically | Bar | Bar |
 | `compare` | Option A versus B | Cards | Cards |
+| `board` | Status board: columns by state with cards | Columns | Columns or a list |
+| `radar` | Options scored on several criteria | SVG | Bars per criterion |
+| `funnel` | Stages that narrow, with conversion | SVG | Centered bars |
+| `waterfall` | How a total is built up or broken down | SVG | Running total |
+| `gauge` | One or a few percentages against a target | SVG | Colored bars |
 | `flow` | Boxes and arrows with icons | SVG | Step list |
 | `mermaid` | Sequence, state, class, ER, flowchart, xychart, pie, mindmap, timeline | SVG | Box-drawing text or list |
 | `text` | Markdown | Markdown | Markdown |
 
 **Colors.** Traffic light for status and progress (green, amber, red); blue, orange, violet, pink, slate and indigo for series. Every `kpi`, `compare` item and `flow` node can take an `icon`, one of the 48 names in the icons image. Status words are recognized in English and Spanish.
 
-**Width.** SVGs shrink to the panel width; in narrow panels `flow` and `timeline` turn vertical, tables become lists and long node labels are shortened (the full text shows on hover in Desktop).
+**Variety.** The tool description tells Claude which block fits which kind of data, so it does not fall back on the same one every time.
+
+**Width.** SVGs shrink to the panel width; boxes in `flow` grow to their labels and wrap them to two lines, long chains and narrow panels turn `flow` and `timeline` vertical, boards stack their columns and tables become lists. Shortened labels show in full on hover in Desktop.
 
 **Hover (Claude Desktop only).** In the Code tab of Claude Desktop, charts are interactive: hovering a bar, point, slice, cell or task shows its exact value and dims the rest. VS Code draws charts as images, so there is no hover there.
+
+**History pane.** `/visual` opens a side pane with every chart of the session, newest first, each with its export buttons. Useful to get back to a chart without scrolling the chat.
 
 **Export.** Every chart has two small buttons, *Save SVG* and *Copy SVG*, in Desktop, VS Code and the terminal (where the chart is shown as text, the SVG is still built). *Save SVG* writes `visual-export/<title>-<time>.svg` in the project folder, with a white background so it pastes cleanly into emails and documents. If [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) is installed (`brew install librsvg`), a 2x PNG is saved next to it. Add `visual-export/` to your project's `.gitignore` if you do not want to commit exports.
 
@@ -130,6 +142,7 @@ hooks/
   hooks.json           module Claude Code loads
   register.tsx         the show tool, SVG generators, export and terminal version
   mermaid-extra.ts     pie, mindmap and timeline parsers
+types/index.d.ts       state kept for the history pane
   icons.ts             48 Lucide icons (ISC)
   register.test.tsx    tests: claude plugin test .
   vendor/mermaid.js    bundled beautiful-mermaid (213 KB)
@@ -141,11 +154,11 @@ docs/                  images for this README
 
 ```bash
 claude plugin validate .   # manifest, module and marketplace
-claude plugin test .       # 13 tests in terminal, VS Code and Desktop
+claude plugin test .       # 16 tests in terminal, VS Code and Desktop
 ```
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).
 
-## Third-party licenses
+## License
 
-[beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT), [dagre](https://github.com/dagrejs/dagre) and graphlib (MIT), [entities](https://github.com/fb55/entities) (BSD-2-Clause), [Lucide](https://lucide.dev) (ISC). Full texts in `hooks/vendor/LICENSES.txt` and `hooks/icons.ts`. The Claude Code logo comes from [Simple Icons](https://simpleicons.org) (CC0) and is a trademark of Anthropic.
+[MIT](LICENSE). Third-party code keeps its own license: [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT), [dagre](https://github.com/dagrejs/dagre) and graphlib (MIT), [entities](https://github.com/fb55/entities) (BSD-2-Clause), [Lucide](https://lucide.dev) (ISC). Full texts in `hooks/vendor/LICENSES.txt` and `hooks/icons.ts`. The Claude Code logo comes from [Simple Icons](https://simpleicons.org) (CC0) and is a trademark of Anthropic.
