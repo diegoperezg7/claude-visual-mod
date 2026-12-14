@@ -5,7 +5,7 @@
 # Claude Visual
 
 **Charts, diagrams, tables, icons and official logos in Claude Code replies.**
-A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text bars and boxes in the terminal.
+A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, pictures in terminals that draw them (kitty, Ghostty), text elsewhere.
 
 ![Claude Code](https://img.shields.io/badge/Claude_Code-mod-D97757?logo=claudecode&logoColor=white)
 ![VS Code](https://img.shields.io/badge/VS_Code-supported-007ACC?logo=visualstudiocode&logoColor=white)
@@ -41,13 +41,13 @@ It works in English and Spanish: Claude writes the labels in the language you wr
 
 ### Official logos
 
-Bundled, no network needed. Claude puts them next to every technology or brand it names, in fixed blocks (`icon`) and in the visuals it designs (`<logo name="..."/>`).
+Bundled, no network needed. Claude puts them next to every technology or brand it names, in fixed blocks (`icon`) and in the visuals it designs (`<logo name="..."/>`). About 3,800 in all: every language, library, framework, database, cloud, DevOps and office tool from Simple Icons, and the AI providers and models from LobeHub (`openai`, `claude`, `gemini`, `deepseek`, `qwen`, `mistral`, `grok`...). Model names lead to their maker (`chatgpt`, `sonnet`, `llama`), and `Node.js` or `nodejs` both work. The 119 below are in the module; the rest are read from `logos/` the first time a visual names one.
 
 ![Official logos](docs/logos.png)
 
 ### In the terminal
 
-In a terminal that draws pictures (kitty, Ghostty) and with [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) installed (`brew install librsvg`), every block but plain text is a picture: charts, diagrams and designed visuals look as in VS Code, and KPI cards, tables, progress, comparisons and boards are drawn as pictures too, each as wide as the panel (within the window's height) and redrawn when the window is resized. Anywhere else it is drawn as text:
+In a terminal that draws pictures (kitty, Ghostty) and with [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) installed (`brew install librsvg`), every block but plain text is a picture: charts, diagrams and designed visuals look as in VS Code, and KPI cards, tables, progress, comparisons and boards are drawn as pictures too, each as wide as the panel (within the window's height) and redrawn when the window is resized. If a picture cannot be made, the chart stays as text with the reason in a dim line under it. Anywhere else it is drawn as text:
 
 ```
 Login    ████████████████████████████ 100
@@ -107,7 +107,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 
 ## Blocks
 
-| Block | Use it for | VS Code / Desktop | Terminal |
+| Block | Use it for | VS Code / Desktop | Terminal without pictures |
 |---|---|---|---|
 | `kpi` | Key figures with change, icon, color and trend sparkline | Cards | Cards with `▁▄█` trend |
 | `bars` | Comparing values, with a traffic-light `tone` | SVG | `█` bars |
@@ -133,7 +133,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 
 **Designed by default.** The tool description asks Claude to design each visual for its content (heading, key figures, the chart or diagram that fits, annotations, logos) and to fall back on a fixed block only when a plain chart is all it needs. When it does use fixed blocks, it is told which one fits which kind of data.
 
-**Width.** SVGs shrink to the panel width; boxes in `flow` grow to their labels and wrap them to two lines, long chains and narrow panels turn `flow` and `timeline` vertical, boards stack their columns and tables become lists. Shortened labels show in full on hover in Desktop.
+**Width.** SVGs shrink to the panel width; boxes in `flow` grow to their labels and wrap them to two lines, `flow` goes across up to five steps and turns vertical for longer chains or narrow panels, as `timeline` does; in VS Code and Desktop tables keep their columns and comparison cards share a row; in a narrow terminal shown as text, boards stack their columns and tables become lists. Shortened labels show in full on hover in Desktop.
 
 **Hover (Claude Desktop only).** In the Code tab of Claude Desktop, charts are interactive: hovering a bar, point, slice, cell or task shows its exact value and dims the rest. VS Code draws charts as images, so there is no hover there. Designed `svg` visuals are always static images, on every surface: they are never put in the interactive frame.
 
