@@ -286,7 +286,7 @@ test('new blocks draw on every surface, narrow and wide, with export buttons on 
   }
 })
 
-test('flow: long labels wrap inside their box and long chains turn vertical', async $ => {
+test('flow: long labels wrap inside their box; up to 5 steps go across, longer chains turn vertical', async $ => {
   const chain = {
     blocks: [{
       type: 'flow',
@@ -297,11 +297,16 @@ test('flow: long labels wrap inside their box and long chains turn vertical', as
   const ui = await $.ui.mount(chartRow('desktop', chain, 160) as any)
   const src = String((await ui.find({ type: 'Svg' }))?.props.source)
   const w = Number(/width="(\d+)"/.exec(src)?.[1]), h = Number(/height="(\d+)"/.exec(src)?.[1])
-  expect(h).toBeGreaterThan(w)
+  expect(w).toBeGreaterThan(h) // Desktop shrinks a tall picture until it is hard to read
   expect(src).not.toContain('<tspan') // Desktop's frame loses tspan positions
   expect(src).toContain('>de fallo es</text>') // the second line is its own <text>
   for (const t of src.matchAll(/font-size="12"[^>]*>([^<]*)</g)) expect(t[1]!.length).toBeLessThanOrEqual(30)
   await ui.unmount()
+  const seven = { blocks: [{ type: 'flow', nodes: [...'abcdefg'].map(id => ({ id, label: `Paso ${id}` })), edges: [...'abcdef'].map((id, k) => [id, 'abcdefg'[k + 1]]) }] }
+  const long = await $.ui.mount(chartRow('desktop', seven, 160) as any)
+  const s7 = String((await long.find({ type: 'Svg' }))?.props.source)
+  expect(Number(/height="(\d+)"/.exec(s7)?.[1])).toBeGreaterThan(Number(/width="(\d+)"/.exec(s7)?.[1]))
+  await long.unmount()
 })
 
 test('history pane: each chart call is kept and drawn in the pane, on every surface', async ($, on) => {
@@ -438,6 +443,20 @@ test('terminal with pictures: kpi, table, progress, compare and board are pictur
   expect(await ui.find({ type: 'Text', text: 'Cases' })).toBeTruthy() // the title stays text
   await ui.unmount()
   expect(svgs.some(x => x.includes('UC.38 &lt;b&gt;') && !x.includes('<b>'))).toBe(true) // escaped
+})
+
+test('a conversion that timed out is tried again on the next redraw', async ($, on) => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAABmJLR0QA/wD/AP+gvaeTAAAAFklEQVQImWO0bvrGwMDAxMDAwMDAAAAT0wG366UPPQAAAABJRU5ErkJggg=='
+  let calls = 0
+  on('state.get', { plugin: 'engine' } as any, () => ({ value: { value: { width: 10, height: 20 }, version: 1 } }) as any)
+  on('process.run', () => { if (calls++ === 0) throw new Error('timed out'); return { value: { exitCode: 0, stdout: png, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as any })
+  const input = { blocks: [{ type: 'donut', items: [{ label: 'A', value: 3 }, { label: 'B', value: 5 }] }] }
+  const first = await $.ui.mount(chartRow('terminal', input, 100) as any)
+  expect(await first.find({ type: 'Image' } as any)).toBeFalsy()
+  await first.unmount()
+  const again = await $.ui.mount(chartRow('terminal', input, 100) as any)
+  expect(await again.find({ type: 'Image' } as any)).toBeTruthy()
+  await again.unmount()
 })
 
 test('pictures stay under the 2 MiB a tree may carry: the rest keep their text', async ($, on) => {
