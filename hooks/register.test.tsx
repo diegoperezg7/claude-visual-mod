@@ -140,3 +140,105 @@ test('lang switches the mod strings and number format', async $ => {
     await ui.unmount()
   }
 })
+
+const chartRow = (surface: 'terminal' | 'vscode' | 'desktop', input: unknown, columns = 120) => ({
+  plugin: 'visual',
+  surface,
+  component: 'ToolUse',
+  viewport: { columns, rows: 40 },
+  props: { tool_use_id: 't9', tool: 'mcp__visual__show', input, isRunning: false, isErrored: false, isInterrupted: false },
+} as const)
+const sales = { lang: 'en', blocks: [{ type: 'bars', title: 'Sales Q4', items: [{ label: 'Login', value: 15000 }, { label: 'Pay', value: 40 }] }] }
+
+test('export: Save SVG writes a file with a solid background, on every surface', async ($, on) => {
+  const written: { path: string; text: string }[] = []
+  const ran: string[][] = []
+  on('fs.write', (_, e) => { written.push({ path: e.path, text: e.text }); return { value: { version: 1 } } as any })
+  on('process.run', (_, e) => { ran.push([...e.argv]); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as any })
+  for (const surface of ['terminal', 'vscode', 'desktop'] as const) {
+    const ui = await $.ui.mount(chartRow(surface, sales) as any)
+    expect(await ui.find({ type: 'Button', key: 'save-0' })).toBeTruthy()
+    await ui.press({ key: 'save-0' })
+    await ui.unmount()
+  }
+  expect(written.length).toBe(3)
+  for (const w of written) {
+    expect(w.path).toMatch(/(^|\/)visual-export\/sales-q4-\d{6}\.svg$/)
+    expect(w.text.startsWith('<svg')).toBe(true)
+    expect(w.text).toContain('fill="#ffffff"')
+  }
+  expect(ran[0]?.[0]).toBe('rsvg-convert')
+  expect(written[0]!.path.endsWith(String(ran[0]?.at(-1)))).toBe(true)
+})
+
+test('export: Copy SVG puts the SVG on the clipboard', async ($, on) => {
+  const copied: string[] = []
+  on('ui.copy', (_, e) => { copied.push(e.text); return { value: { isCopied: true } } as any })
+  const ui = await $.ui.mount(chartRow('vscode', sales) as any)
+  await ui.press({ key: 'copy-0' })
+  await ui.unmount()
+  expect(copied.length).toBe(1)
+  expect(copied[0]).toContain('<svg')
+})
+
+test('hover: interactive with tooltips on Desktop, plain image in VS Code', async $ => {
+  const desk = await $.ui.mount(chartRow('desktop', sales) as any)
+  const d = await desk.find({ type: 'Svg' })
+  expect(d?.props.isInteractive).toBe(true)
+  expect(String(d?.props.source)).toContain('<title>Login: 15,000</title>')
+  await desk.unmount()
+  const code = await $.ui.mount(chartRow('vscode', { ...sales, lang: 'es' }) as any)
+  const c = await code.find({ type: 'Svg' })
+  expect(c?.props.isInteractive).toBeUndefined()
+  expect(String(c?.props.source)).toContain('<title>Login: 15.000</title>')
+  await code.unmount()
+})
+
+const extraMermaid = {
+  pie: 'pie title Hours\n  "Build" : 60\n  "Tests" : 25\n  "Docs" : 15',
+  mindmap: 'mindmap\n  root((Project))\n    Front\n      React\n    Back\n      API\n      DB',
+  timeline: 'timeline\n  title Q1\n  Jan : Kickoff : Design\n  Feb : Build\n      : Review\n  Mar : Launch',
+}
+
+test('mermaid pie, mindmap and timeline: SVG on Desktop and VS Code, text in the terminal', async $ => {
+  for (const code of Object.values(extraMermaid)) {
+    const input = { blocks: [{ type: 'mermaid', code }] }
+    for (const surface of ['desktop', 'vscode'] as const) {
+      const ui = await $.ui.mount(chartRow(surface, input) as any)
+      expect(await ui.find({ type: 'Svg' })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: /Invalid diagram/ })).toBeUndefined()
+      await ui.unmount()
+    }
+    const term = await $.ui.mount(chartRow('terminal', input) as any)
+    expect(await term.find({ type: 'Svg' })).toBeUndefined()
+    expect(await term.find({ type: 'Text', text: /Invalid diagram/ })).toBeUndefined()
+    await term.unmount()
+  }
+  const t = await $.ui.mount(chartRow('terminal', { blocks: [{ type: 'mermaid', code: extraMermaid.timeline }] }) as any)
+  expect(await t.find({ type: 'Text', text: /^Feb: Build · Review$/ })).toBeTruthy()
+  await t.unmount()
+  const p = await $.ui.mount(chartRow('terminal', { blocks: [{ type: 'mermaid', code: extraMermaid.pie }] }) as any)
+  expect(await p.find({ type: 'Text', text: /^Build .*60%$/ })).toBeTruthy()
+  await p.unmount()
+})
+
+test('responsive: new blocks fit narrow and wide panels', async $ => {
+  const long = 'timeline\n' + Array.from({ length: 8 }, (_, k) => `  P${k} : Event ${k}`).join('\n')
+  for (const [columns, vertical] of [[50, true], [160, false]] as const) {
+    const ui = await $.ui.mount(chartRow('vscode', { blocks: [{ type: 'mermaid', code: extraMermaid.timeline }] }, columns) as any)
+    const src = String((await ui.find({ type: 'Svg' }))?.props.source)
+    const w = Number(/width="(\d+)"/.exec(src)?.[1])
+    expect(vertical ? w <= 480 : w > 480).toBe(true)
+    await ui.unmount()
+  }
+  const many = await $.ui.mount(chartRow('vscode', { blocks: [{ type: 'mermaid', code: long }] }, 160) as any)
+  expect(Number(/width="(\d+)"/.exec(String((await many.find({ type: 'Svg' }))?.props.source))?.[1])).toBeLessThanOrEqual(480)
+  await many.unmount()
+  for (const columns of [40, 160]) {
+    const ui = await $.ui.mount(chartRow('terminal', sales, columns) as any)
+    const line = (await ui.find({ type: 'Text', text: /^Login/ }))?.text ?? ''
+    expect(line.length).toBeLessThanOrEqual(Math.max(columns, 30))
+    expect(await ui.find({ type: 'Button', key: 'save-0' })).toBeTruthy()
+    await ui.unmount()
+  }
+})

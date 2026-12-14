@@ -9,7 +9,7 @@ A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text ba
 
 ![Claude Code](https://img.shields.io/badge/Claude_Code-mod-D97757?logo=claudecode&logoColor=white)
 ![VS Code](https://img.shields.io/badge/VS_Code-supported-007ACC?logo=visualstudiocode&logoColor=white)
-![Mermaid](https://img.shields.io/badge/Mermaid-6_diagram_types-FF3670?logo=mermaid&logoColor=white)
+![Mermaid](https://img.shields.io/badge/Mermaid-9_diagram_types-FF3670?logo=mermaid&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-mod-3178C6?logo=typescript&logoColor=white)
 ![Lucide](https://img.shields.io/badge/Lucide-48_icons-F56565?logo=lucide&logoColor=white)
 
@@ -107,12 +107,16 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 | `progress` | Progress, colored automatically | Bar | Bar |
 | `compare` | Option A versus B | Cards | Cards |
 | `flow` | Boxes and arrows with icons | SVG | Step list |
-| `mermaid` | Sequence, state, class, ER, flowchart, xychart | SVG | Box-drawing text |
+| `mermaid` | Sequence, state, class, ER, flowchart, xychart, pie, mindmap, timeline | SVG | Box-drawing text or list |
 | `text` | Markdown | Markdown | Markdown |
 
 **Colors.** Traffic light for status and progress (green, amber, red); blue, orange, violet, pink, slate and indigo for series. Every `kpi`, `compare` item and `flow` node can take an `icon`, one of the 48 names in the icons image. Status words are recognized in English and Spanish.
 
-**Width.** SVGs shrink to the panel width; in narrow panels `flow` turns vertical and tables become lists.
+**Width.** SVGs shrink to the panel width; in narrow panels `flow` and `timeline` turn vertical, tables become lists and long node labels are shortened (the full text shows on hover in Desktop).
+
+**Hover (Claude Desktop only).** In the Code tab of Claude Desktop, charts are interactive: hovering a bar, point, slice, cell or task shows its exact value and dims the rest. VS Code draws charts as images, so there is no hover there.
+
+**Export.** Every chart has two small buttons, *Save SVG* and *Copy SVG*, in Desktop, VS Code and the terminal (where the chart is shown as text, the SVG is still built). *Save SVG* writes `visual-export/<title>-<time>.svg` in the project folder, with a white background so it pastes cleanly into emails and documents. If [`rsvg-convert`](https://gitlab.gnome.org/GNOME/librsvg) is installed (`brew install librsvg`), a 2x PNG is saved next to it. Add `visual-export/` to your project's `.gitignore` if you do not want to commit exports.
 
 ---
 
@@ -124,7 +128,8 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
   marketplace.json     enables /plugin install
 hooks/
   hooks.json           module Claude Code loads
-  register.tsx         the show tool, SVG generators and terminal version
+  register.tsx         the show tool, SVG generators, export and terminal version
+  mermaid-extra.ts     pie, mindmap and timeline parsers
   icons.ts             48 Lucide icons (ISC)
   register.test.tsx    tests: claude plugin test .
   vendor/mermaid.js    bundled beautiful-mermaid (213 KB)
@@ -136,7 +141,7 @@ docs/                  images for this README
 
 ```bash
 claude plugin validate .   # manifest, module and marketplace
-claude plugin test .       # 8 tests in terminal and VS Code
+claude plugin test .       # 13 tests in terminal, VS Code and Desktop
 ```
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).
