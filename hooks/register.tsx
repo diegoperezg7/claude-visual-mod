@@ -1,11 +1,14 @@
+import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
+
+import type { Shown } from '../types'
 
 import { ICONS, iconSvg } from './icons'
 import { mermaidKind, parseMindmap, parsePie, parseTimeline } from './mermaid-extra'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
 
 // Blocks Claude can ask for. Compact format to keep token use low.
-type Kpi = { label: string; value: string | number; delta?: string; icon?: string }
+type Kpi = { label: string; value: string | number; delta?: string; icon?: string; trend?: number[]; tone?: Tone }
 type Block =
   | { type: 'kpi'; items: Kpi[] }
   | { type: 'bars'; title?: string; items: { label: string; value: number; tone?: Tone }[] }
@@ -20,13 +23,18 @@ type Block =
   | { type: 'gantt'; title?: string; items: { label: string; from: string | number; to: string | number; tone?: Tone }[] }
   | { type: 'heatmap'; title?: string; rows: string[]; cols: string[]; values: number[][] }
   | { type: 'compare'; title?: string; items: { title: string; points: string[]; tone?: Tone; icon?: string }[] }
+  | { type: 'board'; title?: string; columns: { title: string; tone?: Tone; items: { title: string; note?: string; tone?: Tone }[] }[] }
+  | { type: 'radar'; title?: string; axes: string[]; max?: number; series: { name: string; values: number[] }[] }
+  | { type: 'funnel'; title?: string; items: { label: string; value: number }[] }
+  | { type: 'waterfall'; title?: string; items: { label: string; value: number; total?: boolean }[] }
+  | { type: 'gauge'; title?: string; items: { label: string; value: number; max?: number; unit?: string; lowerIsBetter?: boolean }[] }
 type Visual = { title?: string; lang?: Lang; blocks: Block[] }
 type Lang = 'es' | 'en'
 
 // The few strings the mod writes itself; everything else comes from Claude, already in the user's language.
 const TEXT = {
-  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', save: 'Save SVG', copy: 'Copy SVG', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', failed: 'Export failed' },
-  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', save: 'Guardar SVG', copy: 'Copiar SVG', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', failed: 'No se pudo exportar' },
+  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', save: 'Save SVG', copy: 'Copy SVG', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', failed: 'Export failed' },
+  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', save: 'Guardar SVG', copy: 'Copiar SVG', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', failed: 'No se pudo exportar' },
 }
 
 // Traffic-light colors for status and progress; categorical colors for everything else.
@@ -127,44 +135,76 @@ export function layers(nodes: { id: string }[], edges: [string, string, string?]
   return out.filter(Boolean)
 }
 
-export function flowSvg(nodes: { id: string; label: string; icon?: string }[], edges: [string, string, string?][], vertical = false): string {
+// Approximate width of one character at 12px Inter, used to size boxes to their text.
+const CH = 6.8
+
+// A label in at most two lines of `n` characters; what does not fit ends in an ellipsis.
+export function wrap2(s: string, n: number): string[] {
+  if (s.length <= n) return [s]
+  const words = s.split(/\s+/)
+  let first = ''
+  while (words.length && (first ? first.length + 1 : 0) + words[0]!.length <= n) first = first ? `${first} ${words.shift()}` : words.shift()!
+  if (!first) return [s.slice(0, n), fit(s.slice(n), n)]
+  return [first, fit(words.join(' '), n)]
+}
+
+// Boxes sized to their labels (two lines at most), gaps sized to the edge labels. Without an
+// explicit `vertical`, a chain that would be wider than a chat column is drawn top to bottom.
+export function flowSvg(nodes: { id: string; label: string; icon?: string }[], edges: [string, string, string?][], vertical?: boolean): string {
   const cols = layers(nodes, edges)
-  const bw = 150, bh = 40, gx = vertical ? 24 : 60, gy = vertical ? 44 : 18
+  const hasIcon = nodes.some(n => ICONS[n.icon ?? ''])
+  const pad = 24 + (hasIcon ? 22 : 0)
+  const longest = Math.max(1, ...nodes.map(n => n.label.length))
+  const bw = Math.round(Math.min(210, Math.max(120, Math.min(longest, 28) * CH + pad)))
+  const per = Math.max(8, Math.floor((bw - pad) / CH))
+  const bh = nodes.some(n => n.label.length > per) ? 54 : 40
+  const edgeChars = Math.max(0, ...edges.map(e => (e[2] ?? '').length))
   const deep = Math.max(...cols.map(c => c.length))
+  const hGap = Math.round(Math.min(150, Math.max(56, edgeChars * 6 + 24)))
+  const vert = vertical ?? (16 + cols.length * bw + (cols.length - 1) * hGap > 760 && cols.length > deep)
+  const gx = vert ? 28 : hGap, gy = vert ? (edgeChars ? 46 : 36) : 22
+  const side = vert && edgeChars ? Math.min(edgeChars, 26) * 6 + 12 : 0
   const pos = new Map<string, { x: number; y: number }>()
-  cols.forEach((col, c) => col.forEach((id, r) => pos.set(id, vertical
+  cols.forEach((col, c) => col.forEach((id, r) => pos.set(id, vert
     ? { x: 8 + r * (bw + gx), y: 8 + c * (bh + gy) }
     : { x: 8 + c * (bw + gx), y: 8 + r * (bh + gy) })))
-  const across = vertical ? deep : cols.length, down = vertical ? cols.length : deep
-  const w = 16 + across * bw + (across - 1) * gx
-  const h = 16 + down * bh + (down - 1) * gy + (vertical ? 0 : 30)
+  const across = vert ? deep : cols.length, down = vert ? cols.length : deep
+  const w = 16 + across * bw + (across - 1) * gx + side
+  // Room under the boxes only for arrows that go back to an earlier column.
+  const back = !vert && edges.some(([x, y]) => (cols.findIndex(c => c.includes(y)) <= cols.findIndex(c => c.includes(x))))
+  const h = 16 + down * bh + (down - 1) * gy + (back ? 34 : 0)
   const label = new Map(nodes.map(n => [n.id, n.label]))
   const icon = new Map(nodes.map(n => [n.id, n.icon]))
   const arrows = edges.filter(([a, b]) => pos.has(a) && pos.has(b)).map(([a, b, lb]) => {
     const p = pos.get(a)!, q = pos.get(b)!
-    let d: string, tx: number, ty: number
-    if (vertical) {
+    let d: string, tx: number, ty: number, room: number
+    if (vert) {
       const x1 = p.x + bw / 2, y1 = p.y + bh, x2 = q.x + bw / 2, y2 = q.y
       d = y2 > y1
         ? `M${x1},${y1} C${x1},${y1 + gy / 2} ${x2},${y2 - gy / 2} ${x2},${y2 - 2}`
         : `M${p.x + bw},${p.y + bh / 2} C${p.x + bw + 30},${p.y + bh / 2} ${q.x + bw + 30},${q.y + bh / 2} ${q.x + bw},${q.y + bh / 2}`
-      tx = (x1 + x2) / 2 + 6; ty = (y1 + y2) / 2 + 4
+      tx = (x1 + x2) / 2 + 8; ty = (y1 + y2) / 2 + 4; room = 26
     } else {
       const x1 = p.x + bw, y1 = p.y + bh / 2, x2 = q.x, y2 = q.y + bh / 2
       d = x2 > x1
         ? `M${x1},${y1} C${x1 + gx / 2},${y1} ${x2 - gx / 2},${y2} ${x2 - 2},${y2}`
         : `M${p.x + bw / 2},${p.y + bh} C${p.x + bw / 2},${p.y + bh + 30} ${q.x + bw / 2},${q.y + bh + 30} ${q.x + bw / 2},${q.y + bh}`
-      tx = (x1 + x2) / 2; ty = (y1 + y2) / 2 - 5
+      tx = (x1 + x2) / 2; ty = Math.min(y1, y2) - 6; room = Math.max(4, Math.floor((gx - 8) / 6))
     }
-    const t = lb ? `<text x="${tx}" y="${ty}" text-anchor="${vertical ? 'start' : 'middle'}" font-size="10" fill="${INK}">${esc(lb)}</text>` : ''
+    const t = lb ? `<text x="${tx}" y="${ty}" text-anchor="${vert ? 'start' : 'middle'}" font-size="10" fill="${INK}">${esc(fit(lb, room))}${tip(lb)}</text>` : ''
     return `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.5" marker-end="url(#a)"/>${t}`
   })
-  const boxes = [...pos].map(([id, p], i) =>
-    `<rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="10" fill="${SERIES[0]}" fill-opacity=".10" stroke="${i % 2 ? SERIES[4] : SERIES[0]}" stroke-width="1.5"/>` +
-    (ICONS[icon.get(id) ?? '']
-      ? `<svg x="${p.x + 10}" y="${p.y + bh / 2 - 8}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${i % 2 ? SERIES[4] : SERIES[0]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon.get(id)!]}</svg>` +
-        `<text x="${p.x + bw / 2 + 10}" y="${p.y + bh / 2 + 4}" text-anchor="middle" font-size="12" fill="${INK}">${esc(fit(label.get(id) ?? id, 17))}${tip(label.get(id) ?? id)}</text>`
-      : `<text x="${p.x + bw / 2}" y="${p.y + bh / 2 + 4}" text-anchor="middle" font-size="12" fill="${INK}">${esc(fit(label.get(id) ?? id, 20))}${tip(label.get(id) ?? id)}</text>`))
+  const boxes = [...pos].map(([id, p], i) => {
+    const stroke = i % 2 ? SERIES[4] : SERIES[0]
+    const full = label.get(id) ?? id
+    const ico = ICONS[icon.get(id) ?? '']
+    const cx = p.x + bw / 2 + (ico ? 11 : 0)
+    const rows = wrap2(full, per)
+    const y0 = p.y + bh / 2 + 4 - (rows.length - 1) * 7.5
+    const text = `<text text-anchor="middle" font-size="12" fill="${INK}">${rows.map((r, k) => `<tspan x="${cx}" y="${y0 + k * 15}">${esc(r)}</tspan>`).join('')}${tip(full)}</text>`
+    return `<rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="10" fill="${SERIES[0]}" fill-opacity=".10" stroke="${stroke}" stroke-width="1.5"/>` +
+      (ico ? `<svg x="${p.x + 10}" y="${p.y + bh / 2 - 8}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ico}</svg>` : '') + text
+  })
   return frame(w, h, `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="${INK}"/></marker></defs>${arrows.join('')}${boxes.join('')}`)
 }
 
@@ -282,6 +322,105 @@ export function timelineSvg(periods: { label: string; events: string[] }[], vert
   return frame(w, axis + 16 + most * 28 + 4, `<line x1="8" x2="${w - 8}" y1="${axis}" y2="${axis}" stroke="${INK}" stroke-opacity=".35"/>${cols.join('')}`)
 }
 
+// Small trend line for a KPI card, last point marked.
+export function sparkSvg(values: number[], color: string): string {
+  const w = 96, h = 28, lo = Math.min(...values), hi = Math.max(...values)
+  const x = (i: number) => 2 + (i * (w - 6)) / Math.max(1, values.length - 1)
+  const y = (v: number) => 3 + (h - 6) * (1 - (v - lo) / (hi - lo || 1))
+  const pts = values.map((v, i) => `${x(i)},${y(v)}`).join(' ')
+  const last = values.length - 1
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/><circle cx="${x(last)}" cy="${y(values[last] ?? 0)}" r="2.8" fill="${color}"/></svg>`
+}
+
+// Options compared on several criteria: one polygon per series over shared axes.
+export function radarSvg(axes: string[], series: { name: string; values: number[] }[], max?: number): string {
+  const n = Math.max(3, axes.length), r = 105, cx = 220, cy = 150
+  const top = max ?? (Math.max(...series.flatMap(s => s.values)) || 1)
+  const pt = (i: number, f: number) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / n
+    return [cx + Math.cos(a) * r * f, cy + Math.sin(a) * r * f] as const
+  }
+  const rings = [0.25, 0.5, 0.75, 1].map(f =>
+    `<polygon points="${axes.map((_, i) => pt(i, f).join(',')).join(' ')}" fill="none" stroke="${INK}" stroke-opacity=".22"/>`)
+  const spokes = axes.map((a, i) => {
+    const [x, y] = pt(i, 1), [lx, ly] = pt(i, 1.18)
+    const anchor = Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end'
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${INK}" stroke-opacity=".22"/>` +
+      `<text x="${lx}" y="${ly + 4}" text-anchor="${anchor}" font-size="11" fill="${INK}">${esc(fit(a, anchor === 'middle' ? 24 : 15))}${tip(a)}</text>`
+  })
+  const shapes = series.map((s, k) => {
+    const c = SERIES[k % SERIES.length]
+    const ps = axes.map((_, i) => pt(i, Math.max(0, Math.min(1, (s.values[i] ?? 0) / top))))
+    return `<polygon points="${ps.map(p => p.join(',')).join(' ')}" fill="${c}" fill-opacity=".14" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>` +
+      ps.map(([x, y], i) => `<circle class="m" cx="${x}" cy="${y}" r="3.5" fill="${c}">${tip(`${s.name} · ${axes[i]}: ${fmt(s.values[i] ?? 0)}`)}</circle>`).join('')
+  })
+  const legend = series.map((s, k) =>
+    `<rect x="${12 + k * 120}" y="${cy + r + 40}" width="10" height="10" rx="2" fill="${SERIES[k % SERIES.length]}"/>` +
+    `<text x="${26 + k * 120}" y="${cy + r + 49}" font-size="12" fill="${INK}">${esc(fit(s.name, 14))}</text>`)
+  return frame(440, cy + r + 58, `${rings.join('')}${spokes.join('')}${shapes.join('')}${legend.join('')}`)
+}
+
+// Stages that narrow down: width relative to the first stage, with the share kept from the previous one.
+export function funnelSvg(items: { label: string; value: number }[]): string {
+  const w = 560, row = 34, labelW = 150, room = w - labelW - 110, first = Math.max(...items.map(i => i.value), 0) || 1
+  const rows = items.map((it, i) => {
+    const bw = Math.max(6, (room * Math.max(0, it.value)) / first), x = labelW + (room - bw) / 2, y = 4 + i * row
+    const prev = items[i - 1]?.value
+    const step = prev ? ` · ${Math.round((it.value / prev) * 100)}%` : ''
+    return `<text x="${labelW - 10}" y="${y + 20}" text-anchor="end" font-size="13" fill="${INK}">${esc(fit(it.label, 20))}${tip(it.label)}</text>` +
+      `<rect class="m" x="${x}" y="${y + 3}" width="${bw}" height="${row - 6}" rx="6" fill="${SERIES[0]}" fill-opacity="${(1 - (i / Math.max(1, items.length)) * 0.6).toFixed(2)}">${tip(`${it.label}: ${fmt(it.value)}${step}`)}</rect>` +
+      `<text x="${labelW + room + 10}" y="${y + 20}" font-size="12" fill="${INK}">${esc(fmt(it.value))}${esc(step)}</text>`
+  })
+  return frame(w, items.length * row + 8, rows.join(''))
+}
+
+// Running total: rises in green, falls in red, totals (from zero) in blue, joined by dotted steps.
+export function waterfallSvg(items: { label: string; value: number; total?: boolean }[]): string {
+  const w = 560, h = 260, l = 50, r = 12, t = 16, b = 34
+  let run = 0
+  const bars = items.map(it => {
+    const from = it.total ? 0 : run
+    const to = it.total ? run : run + it.value
+    if (!it.total) run = to
+    return { ...it, from, to }
+  })
+  const lo = Math.min(0, ...bars.flatMap(x => [x.from, x.to])), hi = Math.max(0, ...bars.flatMap(x => [x.from, x.to])) || 1
+  const y = (v: number) => t + (h - t - b) * (1 - (v - lo) / (hi - lo || 1))
+  const slot = (w - l - r) / Math.max(1, bars.length), bw = Math.min(56, slot * 0.6)
+  const out = bars.map((x, i) => {
+    const x0 = l + i * slot + (slot - bw) / 2
+    const top = y(Math.max(x.from, x.to)), height = Math.max(1, Math.abs(y(x.from) - y(x.to)))
+    const color = x.total ? SERIES[0] : x.to >= x.from ? TONE.ok : TONE.bad
+    const sign = x.total || i === 0 ? '' : x.to >= x.from ? '+' : ''
+    const link = i < bars.length - 1 ? `<line x1="${x0 + bw}" x2="${x0 + slot}" y1="${y(x.to)}" y2="${y(x.to)}" stroke="${INK}" stroke-dasharray="3 3" stroke-opacity=".6"/>` : ''
+    return `<rect class="m" x="${x0}" y="${top}" width="${bw}" height="${height}" rx="3" fill="${color}">${tip(`${x.label}: ${sign}${fmt(x.total ? x.to : x.value)}`)}</rect>${link}` +
+      `<text x="${x0 + bw / 2}" y="${top - 5}" text-anchor="middle" font-size="10" fill="${INK}">${esc(sign + fmt(x.total ? x.to : x.value))}</text>` +
+      `<text x="${x0 + bw / 2}" y="${h - 12}" text-anchor="middle" font-size="11" fill="${INK}">${esc(fit(x.label, Math.max(4, Math.floor(slot / 6.5))))}${tip(x.label)}</text>`
+  })
+  const zero = `<line x1="${l}" x2="${w - r}" y1="${y(0)}" y2="${y(0)}" stroke="${INK}" stroke-opacity=".35"/>`
+  return frame(w, h, zero + out.join(''))
+}
+
+// Half-circle dials, one per item, `perRow` to a row; color by level (or reversed when lower is better).
+export function gaugeSvg(items: { label: string; value: number; max?: number; unit?: string; lowerIsBetter?: boolean }[], perRow = 3): string {
+  const cw = 180, ch = 132, cols = Math.max(1, Math.min(perRow, items.length)), rows = Math.ceil(items.length / cols)
+  const r = 62, sw = 14
+  const arc = (cx: number, cy: number, f: number) => {
+    const a = Math.PI * (1 - f), x = cx + r * Math.cos(a), y = cy - r * Math.sin(a)
+    return `M${cx - r},${cy} A${r},${r} 0 0 1 ${x},${y}`
+  }
+  const dials = items.map((it, k) => {
+    const max = it.max ?? 100, f = Math.max(0, Math.min(1, it.value / (max || 1)))
+    const tone = levelTone(it.lowerIsBetter ? max - it.value : it.value, max)
+    const cx = (k % cols) * cw + cw / 2, cy = Math.floor(k / cols) * ch + 84
+    return `<path d="${arc(cx, cy, 1)}" fill="none" stroke="${INK}" stroke-opacity=".2" stroke-width="${sw}" stroke-linecap="round"/>` +
+      `<path class="m" d="${arc(cx, cy, Math.max(0.01, f))}" fill="none" stroke="${TONE[tone]}" stroke-width="${sw}" stroke-linecap="round">${tip(`${it.label}: ${fmt(it.value)}${it.unit ?? ''} / ${fmt(max)}${it.unit ?? ''}`)}</path>` +
+      `<text x="${cx}" y="${cy - 6}" text-anchor="middle" font-size="22" font-weight="600" fill="${TONE[tone]}">${esc(fmt(it.value))}${esc(it.unit ?? '')}</text>` +
+      `<text x="${cx}" y="${cy + 24}" text-anchor="middle" font-size="12" fill="${INK}">${esc(fit(it.label, 24))}${tip(it.label)}</text>`
+  })
+  return frame(cols * cw, rows * ch, dials.join(''))
+}
+
 // ---------- Text (terminal) ----------
 
 export function barsText(items: { label: string; value: number }[], width = 32): string[] {
@@ -329,6 +468,31 @@ export function timelineText(periods: { label: string; events: string[] }[]): st
   return periods.map(p => `${p.label}: ${p.events.join(' · ')}`)
 }
 
+export function radarText(axes: string[], series: { name: string; values: number[] }[], max?: number): string[] {
+  const top = max ?? (Math.max(...series.flatMap(s => s.values)) || 1)
+  const lw = Math.max(...axes.map(a => a.length))
+  return axes.map((a, i) => `${a.padEnd(lw)} ${series.map(s => `${s.name} ${'█'.repeat(Math.round(((s.values[i] ?? 0) / top) * 8)) || '▏'} ${fmt(s.values[i] ?? 0)}`).join('  ')}`)
+}
+
+export function funnelText(items: { label: string; value: number }[], width = 32): string[] {
+  const first = Math.max(...items.map(i => i.value), 0) || 1, lw = Math.max(...items.map(i => i.label.length))
+  return items.map((it, i) => {
+    const n = Math.max(1, Math.round((width * Math.max(0, it.value)) / first)), padL = Math.floor((width - n) / 2)
+    const prev = items[i - 1]?.value
+    return `${it.label.padEnd(lw)} ${' '.repeat(padL)}${'█'.repeat(n)}${' '.repeat(width - n - padL)} ${fmt(it.value)}${prev ? ` (${Math.round((it.value / prev) * 100)}%)` : ''}`
+  })
+}
+
+export function waterfallText(items: { label: string; value: number; total?: boolean }[]): string[] {
+  let run = 0
+  const lw = Math.max(...items.map(i => i.label.length))
+  return items.map(it => {
+    if (it.total) return `${it.label.padEnd(lw)} = ${fmt(run)}`
+    run += it.value
+    return `${it.label.padEnd(lw)} ${it.value >= 0 ? '+' : ''}${fmt(it.value)} → ${fmt(run)}`
+  })
+}
+
 export function heatText(rows: string[], cols: string[], values: number[][]): string[] {
   const shades = ' ░▒▓█', all = values.flat(), lo = Math.min(...all), hi = Math.max(...all)
   const lw = Math.max(...rows.map(r => r.length))
@@ -340,12 +504,270 @@ export function heatText(rows: string[], cols: string[], values: number[][]): st
 
 const DESCRIPTION = `Shows the user a visual block (KPIs, charts, tables, progress, diagrams) under your reply, in the terminal and VS Code.
 Use it when data reads better seen than read: comparisons, trends, task status, architectures or flows. Do not use it for short answers, and do not repeat in text what it already shows.
-Blocks: kpi{items[{label,value,delta?,icon?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]} (from/to ISO date or number), heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?}]}.
+Blocks: kpi{items[{label,value,delta?,icon?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]} (from/to ISO date or number), heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?}]}, board{title?,columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{title?,axes[],max?,series[{name,values[]}]}, funnel{title?,items[{label,value}]}, waterfall{title?,items[{label,value,total?}]}, gauge{title?,items[{label,value,max?,unit?,lowerIsBetter?}]}. kpi items also take trend[] (sparkline) and tone.
+Pick the block that fits the data, and vary: ranking or comparison of values -> bars; change over time -> line or kpi with trend; parts of a whole -> donut; several series per category -> gbars; plan with dates -> gantt; status of many items -> board (columns by state) or table; options scored on several criteria -> radar; options with pros and cons -> compare; stages that narrow -> funnel; how a total is built up or broken down -> waterfall; one or a few percentages against a target -> gauge; process with up to 6 steps -> flow; interactions between parts over time -> mermaid sequenceDiagram; states -> mermaid stateDiagram; ideas around a topic -> mermaid mindmap. Keep node and item labels short (under 30 characters); put detail in note or in the text.
 optional icon? on kpi, compare and flow nodes, one of: ${Object.keys(ICONS).join(' ')}.
 mermaid{title?,code}: sequence, state, class, entity-relationship, flowchart, xychart-beta, pie, mindmap or timeline diagrams in Mermaid syntax.
 Write every title, label and text in the language the user writes in, and set lang to it (es or en). Do not repeat the overall title inside a block. tone = ok|warn|bad (traffic light). progress and table status cells are colored automatically.`
 
+const PANE = 'visual-history'
+// Change the tag when Shown changes: it declines what an earlier version stored.
+const history = atom({ plugin: 'visual', key: 'history' } as const, [], { shape: 'history-1' })
+
 const isVisual = (tool: string) => /(^|__)show$/.test(tool) && tool.includes('visual')
+
+// Draws one call's blocks; the tool row and the history pane both use it. `kp` keeps Button keys unique.
+function view($: any, e: any, v: Visual, kp: string, columns?: number) {
+  const L = TEXT[v.lang === 'es' ? 'es' : 'en']
+  locale = L.locale
+  const ui = $.ui.resolve(e) as any
+  const { Box, Text } = ui
+  const hasSvg = e.surface === 'vscode' || e.surface === 'desktop'
+  // Available width in cells.
+  const cols = columns ?? 100
+  // ponytail: VS Code reports fewer columns than its proportional font fits; floor of 70
+  // until the real panel width can be measured.
+  const room = Math.max(hasSvg ? 70 : 24, cols - 8)
+  const isNarrow = room < 72
+
+  const ico = (name: string | undefined, color: string) => {
+    const src = hasSvg && name ? iconSvg(name, color) : undefined
+    return src ? <ui.Svg source={src} alt={name!} width={18} height={18} /> : null
+  }
+  const head = (t?: string) => (t ? <Text bold>{t}</Text> : null)
+  // No width: VS Code and Desktop draw it at its natural width and shrink it when the panel is narrower.
+  const svg = (source: string, alt: string) =>
+    e.surface === 'desktop' ? <ui.Svg source={source} alt={alt} isInteractive /> : <ui.Svg source={source} alt={alt} />
+
+  // Export: the SVG is built on press, so the terminal can save charts it only shows as text.
+  const save = async (name: string, make: () => string) => {
+    try {
+      const base = `visual-export/${slug(name)}-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`
+      await $.fs.write(`${base}.svg`, withBackground(make()))
+      let png = false
+      try {
+        png = (await $.process.run(['rsvg-convert', '-z', '2', '-o', `${base}.png`, `${base}.svg`])).exitCode === 0
+      } catch {
+        png = false
+      }
+      $.ui.toast(`${L.saved} ${base}.svg${png ? ' + .png' : ` ${L.noPng}`}`)
+    } catch (err) {
+      $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
+    }
+  }
+  const copy = async (make: () => string, surface: typeof e.surface) => {
+    try {
+      await $.ui.copy({ text: withBackground(make()), surface })
+      $.ui.toast(L.copied)
+    } catch (err) {
+      $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
+    }
+  }
+  const actions = (i: number, name: string, make: () => string) => (
+    <Box flexDirection="row" flexWrap="wrap" gap="md">
+      <ui.Button key={`${kp}save-${i}`} plain dimColor onPress={() => save(name, make)}>{L.save}</ui.Button>
+      <ui.Button key={`${kp}copy-${i}`} plain dimColor onPress={(p: { surface: typeof e.surface }) => copy(make, p.surface)}>{L.copy}</ui.Button>
+    </Box>
+  )
+  // A chart block: SVG where the surface draws it, text otherwise, export buttons on every surface.
+  const chart = (i: number, title: string | undefined, alt: string, make: () => string, text: () => unknown) => (
+    <Box flexDirection="column">
+      {head(title)}
+      {hasSvg ? svg(make(), title ?? alt) : text()}
+      {actions(i, title ?? alt, make)}
+    </Box>
+  )
+  const invalid = (err: unknown) => <Text color={TONE.bad}>{L.invalid}: {String((err as Error)?.message ?? err).slice(0, 120)}</Text>
+  const cell = (v: unknown) => {
+    const t = String(v ?? ''), tone = statusTone(t)
+    return tone ? <Text><Text color={TONE[tone]}>●</Text> {t}</Text> : <Text>{t}</Text>
+  }
+  const lines = (ls: string[]) => <Box flexDirection="column">{ls.map(l => <Text mono>{l}</Text>)}</Box>
+
+  const draw = (b: Block, i: number): any => {
+    switch (b.type) {
+      case 'kpi':
+        return (
+          <Box flexDirection="row" flexWrap="wrap" gap="md">
+            {b.items.map(k => (
+              <Box flexDirection="column" borderStyle="round" borderColor={FRAME} paddingX="md">
+                <Box flexDirection="row" gap="sm" alignItems="center">{ico(k.icon, FRAME)}<Text dimColor size="caption">{k.label}</Text></Box>
+                <Text bold size="heading" color={k.tone && TONE[k.tone] ? TONE[k.tone] : undefined}>{String(k.value)}</Text>
+                {k.delta ? <Text color={k.delta.trim().startsWith('-') ? '#ef4444' : '#10b981'}>{k.delta}</Text> : null}
+                {k.trend && k.trend.length > 1
+                  ? hasSvg
+                    ? <ui.Svg source={sparkSvg(k.trend, (k.tone && TONE[k.tone]) || SERIES[0]!)} alt={`${k.label}: ${k.trend.map(fmt).join(', ')}`} width={96} height={28} />
+                    : <Text color={(k.tone && TONE[k.tone]) || SERIES[0]}>{spark(k.trend)}</Text>
+                  : null}
+              </Box>
+            ))}
+          </Box>
+        )
+      case 'bars': {
+        const width = Math.max(8, Math.min(48, room - Math.max(...b.items.map(it => it.label.length)) - 10))
+        const toneOf = (k: number) => { const t = b.items[k]?.tone; return t && TONE[t] ? TONE[t] : SERIES[0] }
+        return chart(i, b.title, L.bar, () => barsSvg(b.items), () =>
+          <Box flexDirection="column">{barsText(b.items, width).map((l, k) => <Text mono color={toneOf(k)}>{l}</Text>)}</Box>)
+      }
+      case 'line':
+        return chart(i, b.title, L.line, () => lineSvg(b.labels, b.series), () =>
+          lines(b.series.map(s => `${s.name}: ${spark(s.values)}  ${fmt(s.values[0] ?? 0)} → ${fmt(s.values.at(-1) ?? 0)}`)))
+      case 'table': {
+        const widths = b.columns.map((c, i) => Math.max(c.length, ...b.rows.map(r => String(r[i] ?? '').length)) + 2)
+        const fits = widths.reduce((x, y) => x + y, 0) + 2 <= room
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            {fits ? (
+              <Box flexDirection="row" borderStyle="round" borderColor={INK}>
+                {b.columns.map((c, i) => (
+                  <Box flexDirection="column" paddingX="sm">
+                    <Text bold>{c}</Text>
+                    {b.rows.map(r => cell(r[i]))}
+                  </Box>
+                ))}
+              </Box>
+            ) : (
+              <Box flexDirection="column" gap="sm">
+                {b.rows.map(r => (
+                  <Box flexDirection="column" borderStyle="round" borderColor={INK} paddingX="sm">
+                    {b.columns.map((c, i) => <Text><Text bold>{c}:</Text> {cell(r[i])}</Text>)}
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
+        )
+      }
+      case 'progress':
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            {b.items.map(p => <ui.Progress label={p.label} value={p.value} max={p.max ?? 100} color={TONE[levelTone(p.value, p.max ?? 100)]} />)}
+          </Box>
+        )
+      case 'flow':
+        return chart(i, b.title, L.flow, () => flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3 ? true : undefined), () => lines(flowText(b.nodes, b.edges)))
+      case 'donut':
+        return chart(i, b.title, L.donut, () => donutSvg(b.items, b.center), () => lines(donutText(b.items, Math.max(8, Math.min(32, room - 20)))))
+      case 'gbars':
+        return chart(i, b.title, L.gbars, () => gbarsSvg(b.labels, b.series, b.stacked), () => lines(gbarsText(b.labels, b.series)))
+      case 'gantt':
+        return chart(i, b.title, L.gantt, () => ganttSvg(b.items), () => lines(ganttText(b.items, Math.max(10, Math.min(48, room - 32)))))
+      case 'heatmap':
+        return chart(i, b.title, L.heat, () => heatSvg(b.rows, b.cols, b.values), () => lines(heatText(b.rows, b.cols, b.values)))
+      case 'board':
+        // Native boxes, not SVG: same look in every chat, cards wrap with the panel.
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            <Box flexDirection={isNarrow ? 'column' : 'row'} flexWrap="wrap" gap="md">
+              {b.columns.map(c => {
+                const tc = TONE[(c.tone ?? statusTone(c.title)) as Tone] ?? FRAME
+                return (
+                  <Box flexDirection="column" gap="sm" flexGrow={1} minWidth={isNarrow ? undefined : 18}>
+                    <Text bold><Text color={tc}>●</Text> {c.title} <Text dimColor>{c.items.length}</Text></Text>
+                    {c.items.map(it => (
+                      <Box flexDirection="column" borderStyle="round" borderColor={(it.tone && TONE[it.tone]) || tc} paddingX="sm">
+                        <Text>{it.title}</Text>
+                        {it.note ? <Text dimColor size="caption">{it.note}</Text> : null}
+                      </Box>
+                    ))}
+                  </Box>
+                )
+              })}
+            </Box>
+          </Box>
+        )
+      case 'radar':
+        return chart(i, b.title, L.radar, () => radarSvg(b.axes, b.series, b.max), () => lines(radarText(b.axes, b.series, b.max)))
+      case 'funnel':
+        return chart(i, b.title, L.funnel, () => funnelSvg(b.items), () => lines(funnelText(b.items, Math.max(10, Math.min(40, room - 30)))))
+      case 'waterfall':
+        return chart(i, b.title, L.waterfall, () => waterfallSvg(b.items), () => lines(waterfallText(b.items)))
+      case 'gauge':
+        return chart(i, b.title, L.gauge, () => gaugeSvg(b.items, isNarrow ? 2 : 4), () => (
+          <Box flexDirection="column">
+            {b.items.map(g => {
+              const max = g.max ?? 100
+              const tone = levelTone(g.lowerIsBetter ? max - g.value : g.value, max)
+              return <ui.Progress label={`${g.label} ${fmt(g.value)}${g.unit ?? ''}`} value={g.value} max={max} color={TONE[tone]} />
+            })}
+          </Box>
+        ))
+      case 'compare':
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            <Box flexDirection={isNarrow ? 'column' : 'row'} flexWrap="wrap" gap="md">
+              {b.items.map(c => (
+                <Box flexDirection="column" borderStyle="round" borderColor={(c.tone && TONE[c.tone]) || FRAME} paddingX="md" flexGrow={1}>
+                  <Box flexDirection="row" gap="sm" alignItems="center">{ico(c.icon, (c.tone && TONE[c.tone]) || FRAME)}<Text bold>{c.title}</Text></Box>
+                  {c.points.map(pt => <Text>• {pt}</Text>)}
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        )
+      case 'mermaid': {
+        // Types the bundled renderer does not know become the mod's own blocks.
+        const kind = mermaidKind(b.code)
+        try {
+          if (kind === 'pie') {
+            const p = parsePie(b.code)
+            return draw({ type: 'donut', title: b.title ?? p.title, items: p.items }, i)
+          }
+          if (kind === 'mindmap') {
+            const m = parseMindmap(b.code)
+            return draw({ type: 'flow', title: b.title, nodes: m.nodes, edges: m.edges }, i)
+          }
+          if (kind === 'timeline') {
+            const t = parseTimeline(b.code)
+            return chart(i, b.title ?? t.title, L.timeline, () => timelineSvg(t.periods, isNarrow || t.periods.length > 6), () => lines(timelineText(t.periods)))
+          }
+        } catch (err) {
+          return invalid(err)
+        }
+        // A malformed diagram must not break the rest of the block.
+        // SVG laid out with dagre (see vendor-src); on failure, the terminal text version.
+        const make = () => renderMermaidSVG(b.code, { fg: INK, accent: SERIES[0], transparent: true })
+        let picture: string | undefined
+        if (hasSvg) {
+          try {
+            picture = make()
+          } catch {
+            picture = undefined
+          }
+        }
+        if (picture) return chart(i, b.title, L.diagram, () => picture!, () => null)
+        let ascii: string
+        try {
+          ascii = renderMermaidASCII(b.code, { colorMode: 'none' })
+        } catch (err) {
+          return invalid(err)
+        }
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            {lines(ascii.replace(/\s+$/gm, '').split('\n'))}
+            {actions(i, b.title ?? L.diagram, make)}
+          </Box>
+        )
+      }
+      case 'text':
+        return <ui.Markdown text={b.md} />
+      default:
+        return null
+    }
+  }
+
+  return (
+    <Box flexDirection="column" borderStyle="round" borderColor={FRAME} paddingX="md" paddingY="sm" gap="sm">
+      {v.title ? <Text bold size="title">{v.title}</Text> : null}
+      {v.blocks.map((b, i) => draw(b, i))}
+    </Box>
+  )
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -364,7 +786,7 @@ export const register: Register = on => {
             type: 'array',
             items: {
               type: 'object',
-              properties: { type: { enum: ['kpi', 'bars', 'line', 'table', 'progress', 'flow', 'text', 'donut', 'gbars', 'gantt', 'heatmap', 'compare', 'mermaid'] } },
+              properties: { type: { enum: ['kpi', 'bars', 'line', 'table', 'progress', 'flow', 'text', 'donut', 'gbars', 'gantt', 'heatmap', 'compare', 'mermaid', 'board', 'radar', 'funnel', 'waterfall', 'gauge'] } },
               required: ['type'],
             },
           },
@@ -372,221 +794,48 @@ export const register: Register = on => {
         required: ['blocks'],
       },
     })
+    await $.command.register({ name: 'visual', description: 'Show the charts of this session in a side pane' })
     return next(e)
+  })
+
+  on('command.run', { command: 'visual' }, async $ => {
+    await $.ui.open({ id: PANE, title: 'Visual' })
+    return { text: '' }
   })
 
   // The model only gets one word back: it already wrote the content.
   // A tool registered as MCP must return text, not an object.
-  on('tool.run', { tool: 'mcp__visual__show' }, () => ({ result: 'Shown.' }))
+  on('tool.run', { tool: 'mcp__visual__show' }, async ($, e) => {
+    const input = e as unknown as Visual
+    if (Array.isArray(input.blocks)) {
+      const at = new Date().toTimeString().slice(0, 5)
+      await update($, history, list => [...list, { at, input: { title: input.title, lang: input.lang, blocks: input.blocks } }].slice(-20))
+    }
+    return { result: 'Shown.' }
+  })
+
+  // History pane: newest first, each entry drawn as in the chat.
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e) as any
+    const list = (await read($, history)) as Shown[]
+    const columns = (e.props as { bodyColumns?: number }).bodyColumns ?? e.viewport?.columns
+    if (!list.length) return <Text dimColor>No charts yet / Sin graficos todavia</Text>
+    return (
+      <Box flexDirection="column" gap="md">
+        {list.slice().reverse().map((it, k) => (
+          <Box flexDirection="column">
+            <Text dimColor size="caption">{it.at}</Text>
+            {view($, e, it.input as Visual, `h${k}-`, columns)}
+          </Box>
+        ))}
+      </Box>
+    )
+  })
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (!isVisual(e.props.tool) || e.props.isErrored) return next(e)
     const v = e.props.input as Visual
     if (!v || !Array.isArray(v.blocks)) return next(e)
-    const L = TEXT[v.lang === 'es' ? 'es' : 'en']
-    locale = L.locale
-    const ui = $.ui.resolve(e) as any
-    const { Box, Text } = ui
-    const hasSvg = e.surface === 'vscode' || e.surface === 'desktop'
-    // Available width in cells.
-    const cols = e.viewport?.columns ?? 100
-    // ponytail: VS Code reports fewer columns than its proportional font fits; floor of 70
-    // until the real panel width can be measured.
-    const room = Math.max(hasSvg ? 70 : 24, cols - 8)
-    const isNarrow = room < 72
-
-    const ico = (name: string | undefined, color: string) => {
-      const src = hasSvg && name ? iconSvg(name, color) : undefined
-      return src ? <ui.Svg source={src} alt={name!} width={18} height={18} /> : null
-    }
-    const head = (t?: string) => (t ? <Text bold>{t}</Text> : null)
-    // No width: VS Code and Desktop draw it at its natural width and shrink it when the panel is narrower.
-    const svg = (source: string, alt: string) =>
-      e.surface === 'desktop' ? <ui.Svg source={source} alt={alt} isInteractive /> : <ui.Svg source={source} alt={alt} />
-
-    // Export: the SVG is built on press, so the terminal can save charts it only shows as text.
-    const save = async (name: string, make: () => string) => {
-      try {
-        const base = `visual-export/${slug(name)}-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`
-        await $.fs.write(`${base}.svg`, withBackground(make()))
-        let png = false
-        try {
-          png = (await $.process.run(['rsvg-convert', '-z', '2', '-o', `${base}.png`, `${base}.svg`])).exitCode === 0
-        } catch {
-          png = false
-        }
-        $.ui.toast(`${L.saved} ${base}.svg${png ? ' + .png' : ` ${L.noPng}`}`)
-      } catch (err) {
-        $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
-      }
-    }
-    const copy = async (make: () => string, surface: typeof e.surface) => {
-      try {
-        await $.ui.copy({ text: withBackground(make()), surface })
-        $.ui.toast(L.copied)
-      } catch (err) {
-        $.ui.toast(`${L.failed}: ${String((err as Error)?.message ?? err).slice(0, 80)}`)
-      }
-    }
-    const actions = (i: number, name: string, make: () => string) => (
-      <Box flexDirection="row" flexWrap="wrap" gap="md">
-        <ui.Button key={`save-${i}`} plain dimColor onPress={() => save(name, make)}>{L.save}</ui.Button>
-        <ui.Button key={`copy-${i}`} plain dimColor onPress={(p: { surface: typeof e.surface }) => copy(make, p.surface)}>{L.copy}</ui.Button>
-      </Box>
-    )
-    // A chart block: SVG where the surface draws it, text otherwise, export buttons on every surface.
-    const chart = (i: number, title: string | undefined, alt: string, make: () => string, text: () => unknown) => (
-      <Box flexDirection="column">
-        {head(title)}
-        {hasSvg ? svg(make(), title ?? alt) : text()}
-        {actions(i, title ?? alt, make)}
-      </Box>
-    )
-    const invalid = (err: unknown) => <Text color={TONE.bad}>{L.invalid}: {String((err as Error)?.message ?? err).slice(0, 120)}</Text>
-    const cell = (v: unknown) => {
-      const t = String(v ?? ''), tone = statusTone(t)
-      return tone ? <Text><Text color={TONE[tone]}>●</Text> {t}</Text> : <Text>{t}</Text>
-    }
-    const lines = (ls: string[]) => <Box flexDirection="column">{ls.map(l => <Text mono>{l}</Text>)}</Box>
-
-    const draw = (b: Block, i: number): any => {
-      switch (b.type) {
-        case 'kpi':
-          return (
-            <Box flexDirection="row" flexWrap="wrap" gap="md">
-              {b.items.map(k => (
-                <Box flexDirection="column" borderStyle="round" borderColor={FRAME} paddingX="md">
-                  <Box flexDirection="row" gap="sm" alignItems="center">{ico(k.icon, FRAME)}<Text dimColor size="caption">{k.label}</Text></Box>
-                  <Text bold size="heading">{String(k.value)}</Text>
-                  {k.delta ? <Text color={k.delta.trim().startsWith('-') ? '#ef4444' : '#10b981'}>{k.delta}</Text> : null}
-                </Box>
-              ))}
-            </Box>
-          )
-        case 'bars': {
-          const width = Math.max(8, Math.min(48, room - Math.max(...b.items.map(it => it.label.length)) - 10))
-          const toneOf = (k: number) => { const t = b.items[k]?.tone; return t && TONE[t] ? TONE[t] : SERIES[0] }
-          return chart(i, b.title, L.bar, () => barsSvg(b.items), () =>
-            <Box flexDirection="column">{barsText(b.items, width).map((l, k) => <Text mono color={toneOf(k)}>{l}</Text>)}</Box>)
-        }
-        case 'line':
-          return chart(i, b.title, L.line, () => lineSvg(b.labels, b.series), () =>
-            lines(b.series.map(s => `${s.name}: ${spark(s.values)}  ${fmt(s.values[0] ?? 0)} → ${fmt(s.values.at(-1) ?? 0)}`)))
-        case 'table': {
-          const widths = b.columns.map((c, i) => Math.max(c.length, ...b.rows.map(r => String(r[i] ?? '').length)) + 2)
-          const fits = widths.reduce((x, y) => x + y, 0) + 2 <= room
-          return (
-            <Box flexDirection="column">
-              {head(b.title)}
-              {fits ? (
-                <Box flexDirection="row" borderStyle="round" borderColor={INK}>
-                  {b.columns.map((c, i) => (
-                    <Box flexDirection="column" paddingX="sm">
-                      <Text bold>{c}</Text>
-                      {b.rows.map(r => cell(r[i]))}
-                    </Box>
-                  ))}
-                </Box>
-              ) : (
-                <Box flexDirection="column" gap="sm">
-                  {b.rows.map(r => (
-                    <Box flexDirection="column" borderStyle="round" borderColor={INK} paddingX="sm">
-                      {b.columns.map((c, i) => <Text><Text bold>{c}:</Text> {cell(r[i])}</Text>)}
-                    </Box>
-                  ))}
-                </Box>
-              )}
-            </Box>
-          )
-        }
-        case 'progress':
-          return (
-            <Box flexDirection="column">
-              {head(b.title)}
-              {b.items.map(p => <ui.Progress label={p.label} value={p.value} max={p.max ?? 100} color={TONE[levelTone(p.value, p.max ?? 100)]} />)}
-            </Box>
-          )
-        case 'flow':
-          return chart(i, b.title, L.flow, () => flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3), () => lines(flowText(b.nodes, b.edges)))
-        case 'donut':
-          return chart(i, b.title, L.donut, () => donutSvg(b.items, b.center), () => lines(donutText(b.items, Math.max(8, Math.min(32, room - 20)))))
-        case 'gbars':
-          return chart(i, b.title, L.gbars, () => gbarsSvg(b.labels, b.series, b.stacked), () => lines(gbarsText(b.labels, b.series)))
-        case 'gantt':
-          return chart(i, b.title, L.gantt, () => ganttSvg(b.items), () => lines(ganttText(b.items, Math.max(10, Math.min(48, room - 32)))))
-        case 'heatmap':
-          return chart(i, b.title, L.heat, () => heatSvg(b.rows, b.cols, b.values), () => lines(heatText(b.rows, b.cols, b.values)))
-        case 'compare':
-          return (
-            <Box flexDirection="column">
-              {head(b.title)}
-              <Box flexDirection={isNarrow ? 'column' : 'row'} flexWrap="wrap" gap="md">
-                {b.items.map(c => (
-                  <Box flexDirection="column" borderStyle="round" borderColor={(c.tone && TONE[c.tone]) || FRAME} paddingX="md" flexGrow={1}>
-                    <Box flexDirection="row" gap="sm" alignItems="center">{ico(c.icon, (c.tone && TONE[c.tone]) || FRAME)}<Text bold>{c.title}</Text></Box>
-                    {c.points.map(pt => <Text>• {pt}</Text>)}
-                  </Box>
-                ))}
-              </Box>
-            </Box>
-          )
-        case 'mermaid': {
-          // Types the bundled renderer does not know become the mod's own blocks.
-          const kind = mermaidKind(b.code)
-          try {
-            if (kind === 'pie') {
-              const p = parsePie(b.code)
-              return draw({ type: 'donut', title: b.title ?? p.title, items: p.items }, i)
-            }
-            if (kind === 'mindmap') {
-              const m = parseMindmap(b.code)
-              return draw({ type: 'flow', title: b.title, nodes: m.nodes, edges: m.edges }, i)
-            }
-            if (kind === 'timeline') {
-              const t = parseTimeline(b.code)
-              return chart(i, b.title ?? t.title, L.timeline, () => timelineSvg(t.periods, isNarrow || t.periods.length > 6), () => lines(timelineText(t.periods)))
-            }
-          } catch (err) {
-            return invalid(err)
-          }
-          // A malformed diagram must not break the rest of the block.
-          // SVG laid out with dagre (see vendor-src); on failure, the terminal text version.
-          const make = () => renderMermaidSVG(b.code, { fg: INK, accent: SERIES[0], transparent: true })
-          let picture: string | undefined
-          if (hasSvg) {
-            try {
-              picture = make()
-            } catch {
-              picture = undefined
-            }
-          }
-          if (picture) return chart(i, b.title, L.diagram, () => picture!, () => null)
-          let ascii: string
-          try {
-            ascii = renderMermaidASCII(b.code, { colorMode: 'none' })
-          } catch (err) {
-            return invalid(err)
-          }
-          return (
-            <Box flexDirection="column">
-              {head(b.title)}
-              {lines(ascii.replace(/\s+$/gm, '').split('\n'))}
-              {actions(i, b.title ?? L.diagram, make)}
-            </Box>
-          )
-        }
-        case 'text':
-          return <ui.Markdown text={b.md} />
-        default:
-          return null
-      }
-    }
-
-    return (
-      <Box flexDirection="column" borderStyle="round" borderColor={FRAME} paddingX="md" paddingY="sm" gap="sm">
-        {v.title ? <Text bold size="title">{v.title}</Text> : null}
-        {v.blocks.map((b, i) => draw(b, i))}
-      </Box>
-    )
+    return view($, e, v, '', e.viewport?.columns)
   }).catch(($, e, next) => next(e))
 }

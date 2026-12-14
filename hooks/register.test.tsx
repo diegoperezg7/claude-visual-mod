@@ -242,3 +242,72 @@ test('responsive: new blocks fit narrow and wide panels', async $ => {
     await ui.unmount()
   }
 })
+
+const more = {
+  lang: 'es',
+  blocks: [
+    { type: 'kpi', items: [{ label: 'Ventas', value: '12k', trend: [3, 5, 4, 8], tone: 'ok' }] },
+    { type: 'board', columns: [{ title: 'Pendiente', items: [{ title: 'UC.18 alertas', note: 'espera datos' }] }, { title: 'Bloqueado', items: [{ title: 'UC.31' }] }, { title: 'Completado', items: [] }] },
+    { type: 'radar', axes: ['Coste', 'Plazo', 'Riesgo'], max: 10, series: [{ name: 'A', values: [8, 6, 4] }, { name: 'B', values: [5, 9, 7] }] },
+    { type: 'funnel', items: [{ label: 'Visitas', value: 1000 }, { label: 'Registro', value: 250 }] },
+    { type: 'waterfall', items: [{ label: 'Inicio', value: 100 }, { label: 'Gasto', value: -30 }, { label: 'Final', value: 0, total: true }] },
+    { type: 'gauge', items: [{ label: 'SLA', value: 64, unit: '%' }, { label: 'Errores', value: 5, lowerIsBetter: true }] },
+  ],
+}
+
+test('new blocks draw on every surface, narrow and wide, with export buttons on charts', async $ => {
+  for (const surface of ['terminal', 'vscode', 'desktop'] as const) {
+    for (const columns of [50, 160]) {
+      const ui = await $.ui.mount(chartRow(surface, more, columns) as any)
+      expect(await ui.find({ type: 'Text', text: /UC\.18 alertas/ })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: /Bloqueado/ })).toBeTruthy()
+      for (const k of [2, 3, 4, 5]) expect(await ui.find({ type: 'Button', key: `save-${k}` })).toBeTruthy()
+      if (surface === 'terminal') {
+        expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+        expect(await ui.find({ type: 'Text', text: /^Coste .*A .*8/ })).toBeTruthy()
+        expect(await ui.find({ type: 'Text', text: /^Registro .*250 \(25%\)$/ })).toBeTruthy()
+        expect(await ui.find({ type: 'Text', text: /^Final += 70$/ })).toBeTruthy()
+        expect(await ui.find({ type: 'Text', text: /▁/ })).toBeTruthy()
+      } else {
+        expect(await ui.find({ type: 'Svg' })).toBeTruthy()
+      }
+      await ui.unmount()
+    }
+  }
+})
+
+test('flow: long labels wrap inside their box and long chains turn vertical', async $ => {
+  const chain = {
+    blocks: [{
+      type: 'flow',
+      nodes: ['6 señales del Historian', 'Timestral: detecta lo raro (sin etiquetas)', 'Episodio en alertas', 'Etiqueta real/falsa en la app (hoy 0 averías)', 'ConceptTime: dice qué tipo de fallo es'].map((label, k) => ({ id: `n${k}`, label })),
+      edges: [['n0', 'n1'], ['n1', 'n2'], ['n2', 'n3'], ['n3', 'n4', 'con episodios etiquetados']],
+    }],
+  }
+  const ui = await $.ui.mount(chartRow('desktop', chain, 160) as any)
+  const src = String((await ui.find({ type: 'Svg' }))?.props.source)
+  const w = Number(/width="(\d+)"/.exec(src)?.[1]), h = Number(/height="(\d+)"/.exec(src)?.[1])
+  expect(h).toBeGreaterThan(w)
+  expect(src).toContain('<tspan')
+  for (const t of src.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)) expect(t[1]!.length).toBeLessThanOrEqual(30)
+  await ui.unmount()
+})
+
+test('history pane: each chart call is kept and drawn in the pane, on every surface', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'visual' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__visual__show' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__visual__show', ...sales } as any)
+  await $.tool.call({ tool: 'mcp__visual__show', ...more } as any)
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'visual', surface, component: 'Pane', requestId: 'visual-history',
+      props: { title: 'Visual', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+    } as any)
+    expect(await ui.find({ type: 'Text', text: /UC\.18 alertas/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Button', key: 'h1-save-0' })).toBeTruthy()
+    await ui.unmount()
+  }
+})
