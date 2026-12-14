@@ -1,14 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
 const input = {
-  title: 'Estado UCs',
+  title: 'Project status',
   blocks: [
-    { type: 'kpi', items: [{ label: 'En prod', value: 4, delta: '+1' }] },
+    { type: 'kpi', items: [{ label: 'Live', value: 4, delta: '+1' }] },
     { type: 'bars', items: [{ label: 'UC.18', value: 90 }, { label: 'UC.38', value: 60 }] },
     { type: 'line', labels: ['L', 'M', 'X'], series: [{ name: 'tokens', values: [3, 5, 4] }] },
-    { type: 'table', columns: ['UC', 'Estado'], rows: [['UC.49', 'Completado']] },
-    { type: 'progress', items: [{ label: 'Fase 2', value: 40 }] },
-    { type: 'flow', nodes: [{ id: 'a', label: 'Origen' }, { id: 'b', label: 'API' }], edges: [['a', 'b', 'HTTP']] },
+    { type: 'table', columns: ['Project', 'Status'], rows: [['UC.49', 'Completed']] },
+    { type: 'progress', items: [{ label: 'Phase 2', value: 40 }] },
+    { type: 'flow', nodes: [{ id: 'a', label: 'Source' }, { id: 'b', label: 'API' }], edges: [['a', 'b', 'HTTP']] },
   ],
 }
 
@@ -19,29 +19,29 @@ const row = (surface: 'terminal' | 'vscode') => ({
   props: { tool_use_id: 't1', tool: 'mcp__visual__show', input, isRunning: false, isErrored: false, isInterrupted: false },
 } as const)
 
-test('pinta el bloque visual en terminal y VS Code', async $ => {
+test('draws the visual block in terminal and VS Code', async $ => {
   for (const surface of ['terminal', 'vscode'] as const) {
     const ui = await $.ui.mount(row(surface) as any)
-    expect((await ui.find({ type: 'Text', text: /Estado UCs/ }))?.text).toBe('Estado UCs')
-    expect((await ui.find({ type: 'Text', text: /Completado/ }))?.text).toBe('● Completado')
+    expect((await ui.find({ type: 'Text', text: /Project status/ }))?.text).toBe('Project status')
+    expect((await ui.find({ type: 'Text', text: /Completed/ }))?.text).toBe('● Completed')
     if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /UC\.18/ }))?.text).toBe('UC.18 ' + '█'.repeat(48) + ' 90')
     else expect(await ui.find({ type: 'Svg' } as any)).toBeTruthy()
     await ui.unmount()
   }
 })
 
-test('la herramienta devuelve texto, como exige su forma MCP', async ($, on) => {
+test('the tool returns text, as its MCP shape requires', async ($, on) => {
   on('tool.register', () => ({ value: { tool: 'mcp__visual__show' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ran = await $.tool.call({ tool: 'mcp__visual__show', ...input } as any)
   expect(ran.deny).toBeUndefined()
-  expect(ran.result).toBe('Mostrado.')
+  expect(ran.result).toBe('Shown.')
 })
 
 const wideTable = {
   blocks: [
-    { type: 'table', columns: ['Modulo', 'Responsable', 'Estado'], rows: [['Informes', 'Responsable de ejemplo', 'En curso de revision']] },
+    { type: 'table', columns: ['Module', 'Owner', 'Status'], rows: [['Reports', 'Example owner name', 'Pending review this week']] },
     { type: 'bars', items: [{ label: 'Login', value: 100 }] },
   ],
 }
@@ -53,14 +53,14 @@ const at = (columns: number) => ({
   props: { tool_use_id: 't2', tool: 'mcp__visual__show', input: wideTable, isRunning: false, isErrored: false, isInterrupted: false },
 } as const)
 
-test('se adapta al ancho: tabla en lista y barras mas cortas en estrecho', async $ => {
+test('adapts to width: table becomes a list and bars shrink when narrow', async $ => {
   const narrow = await $.ui.mount(at(50) as any)
-  expect(await narrow.find({ type: 'Text', text: /^Responsable:/ })).toBeTruthy()
+  expect(await narrow.find({ type: 'Text', text: /^Owner:/ })).toBeTruthy()
   const shortBar = (await narrow.find({ type: 'Text', text: /^Login/ }))?.text ?? ''
   await narrow.unmount()
 
   const wide = await $.ui.mount(at(160) as any)
-  expect(await wide.find({ type: 'Text', text: /^Responsable:/ })).toBeUndefined()
+  expect(await wide.find({ type: 'Text', text: /^Owner:/ })).toBeUndefined()
   const longBar = (await wide.find({ type: 'Text', text: /^Login/ }))?.text ?? ''
   await wide.unmount()
 
@@ -70,29 +70,29 @@ test('se adapta al ancho: tabla en lista y barras mas cortas en estrecho', async
 
 const extra = {
   blocks: [
-    { type: 'donut', center: '42', items: [{ label: 'Cerradas', value: 30, tone: 'ok' }, { label: 'Abiertas', value: 12, tone: 'warn' }] },
+    { type: 'donut', center: '42', items: [{ label: 'Closed', value: 30, tone: 'ok' }, { label: 'Open', value: 12, tone: 'warn' }] },
     { type: 'gbars', stacked: true, labels: ['Q1', 'Q2'], series: [{ name: 'API', values: [3, 5] }, { name: 'Web', values: [2, 4] }] },
-    { type: 'gantt', items: [{ label: 'Diseno', from: '2026-12-01', to: '2026-12-10' }, { label: 'Desarrollo', from: '2026-12-08', to: '2026-12-31', tone: 'warn' }] },
-    { type: 'heatmap', rows: ['Lun', 'Mar'], cols: ['9h', '12h'], values: [[1, 5], [3, 9]] },
-    { type: 'compare', items: [{ title: 'Opcion A', points: ['Barata'] }, { title: 'Opcion B', points: ['Rapida'], tone: 'ok' }] },
+    { type: 'gantt', items: [{ label: 'Design', from: '2026-12-01', to: '2026-12-10' }, { label: 'Build', from: '2026-12-08', to: '2026-12-31', tone: 'warn' }] },
+    { type: 'heatmap', rows: ['Mon', 'Tue'], cols: ['9h', '12h'], values: [[1, 5], [3, 9]] },
+    { type: 'compare', items: [{ title: 'Option A', points: ['Cheap'] }, { title: 'Option B', points: ['Fast'], tone: 'ok' }] },
   ],
 }
 
-test('los bloques nuevos se dibujan en terminal y VS Code', async $ => {
+test('the extra blocks draw in terminal and VS Code', async $ => {
   for (const surface of ['terminal', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...row(surface), props: { ...row(surface).props, input: extra } } as any)
-    expect((await ui.find({ type: 'Text', text: /Opcion B/ }))?.text).toBe('Opcion B')
+    expect((await ui.find({ type: 'Text', text: /Option B/ }))?.text).toBe('Option B')
     if (surface === 'terminal') {
-      expect(await ui.find({ type: 'Text', text: /^Cerradas .*71%$/ })).toBeTruthy()
-      expect(await ui.find({ type: 'Text', text: /^Desarrollo .*08\/12→31\/12$/ })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: /^Closed .*71%$/ })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: /^Build .*08\/12→31\/12$/ })).toBeTruthy()
       expect(await ui.find({ type: 'Text', text: /^Q2: API 5 · Web 4$/ })).toBeTruthy()
     }
     await ui.unmount()
   }
 })
 
-test('los iconos salen en VS Code y no en la terminal', async $ => {
-  const withIcons = { blocks: [{ type: 'kpi', items: [{ label: 'Usuarios', value: 12, icon: 'users' }] }] }
+test('icons show in VS Code and not in the terminal', async $ => {
+  const withIcons = { blocks: [{ type: 'kpi', items: [{ label: 'Users', value: 12, icon: 'users' }] }] }
   for (const surface of ['terminal', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...row(surface), props: { ...row(surface).props, input: withIcons } } as any)
     const svg = await ui.find({ type: 'Svg' } as any)
@@ -102,7 +102,7 @@ test('los iconos salen en VS Code y no en la terminal', async $ => {
   }
 })
 
-test('mermaid: SVG en VS Code, texto en terminal y aviso si esta mal', async $ => {
+test('mermaid: SVG in VS Code, text in terminal, warning when invalid', async $ => {
   const seq = { blocks: [{ type: 'mermaid', code: 'sequenceDiagram\n  Front->>API: POST /login\n  API-->>Front: JWT' }] }
   for (const surface of ['terminal', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...row(surface), props: { ...row(surface).props, input: seq } } as any)
@@ -110,18 +110,18 @@ test('mermaid: SVG en VS Code, texto en terminal y aviso si esta mal', async $ =
     else expect(await ui.find({ type: 'Text', text: /POST \/login/ })).toBeTruthy()
     await ui.unmount()
   }
-  const bad = { blocks: [{ type: 'mermaid', code: 'esto no es mermaid' }] }
+  const bad = { blocks: [{ type: 'mermaid', code: 'this is not mermaid' }] }
   const ui = await $.ui.mount({ ...row('terminal'), props: { ...row('terminal').props, input: bad } } as any)
-  expect(await ui.find({ type: 'Text', text: /Diagrama no valido/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Invalid diagram/ })).toBeTruthy()
   await ui.unmount()
 })
 
-test('mermaid con dagre: estados, clases, ER y flujo con subgrafo salen en SVG en VS Code', async $ => {
+test('mermaid with dagre: state, class, ER and subgraph flowchart render as SVG in VS Code', async $ => {
   const codes = [
-    'stateDiagram-v2\n  [*] --> Borrador\n  Borrador --> Revision: enviar\n  Revision --> Borrador: cambios',
-    'classDiagram\n  Animal <|-- Perro',
-    'erDiagram\n  CLIENTE ||--o{ PEDIDO : hace',
-    'flowchart LR\n  subgraph Backend\n    A[API] --> D[(DB)]\n  end\n  U[Usuario] --> A',
+    'stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review: submit\n  Review --> Draft: changes',
+    'classDiagram\n  Animal <|-- Dog',
+    'erDiagram\n  CUSTOMER ||--o{ ORDER : places',
+    'flowchart LR\n  subgraph Backend\n    A[API] --> D[(DB)]\n  end\n  U[User] --> A',
   ]
   for (const code of codes) {
     const input = { blocks: [{ type: 'mermaid', code }] }

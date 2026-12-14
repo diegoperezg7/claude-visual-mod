@@ -1,1 +1,1 @@
-{ "name": "visual", "version": "0.1.0", "description": "Respuestas visuales: KPIs, graficos, tablas, progreso y diagramas de flujo en terminal y VS Code" }
+{ "name": "visual", "version": "0.2.0", "description": "Visual replies for Claude Code: KPIs, charts, tables, progress, Mermaid diagrams and icons in VS Code, Desktop and the terminal" }

@@ -1,45 +1,47 @@
 <div align="center">
 
+<img src="docs/claude.svg" alt="Claude Code" width="72" height="72">
+
 # Claude Visual
 
-**Respuestas de Claude Code con gráficos, diagramas, tablas e iconos.**
-Un mod para Claude Code: en VS Code y en la pestaña Code de Claude Desktop dibuja SVG; en la terminal, texto con barras y cajas.
+**Charts, diagrams, tables and icons in Claude Code replies.**
+A Claude Code mod: SVG in VS Code and in the Code tab of Claude Desktop, text bars and boxes in the terminal.
 
-![Claude Code](https://img.shields.io/badge/Claude_Code-2.1.287%2B-D97757?logo=claude&logoColor=white)
-![VS Code](https://img.shields.io/badge/VS_Code-extensi%C3%B3n_2.1.299%2B-007ACC?logo=visualstudiocode&logoColor=white)
-![Mermaid](https://img.shields.io/badge/Mermaid-6_tipos-FF3670?logo=mermaid&logoColor=white)
+![Claude Code](https://img.shields.io/badge/Claude_Code-mod-D97757?logo=claude&logoColor=white)
+![VS Code](https://img.shields.io/badge/VS_Code-supported-007ACC?logo=visualstudiocode&logoColor=white)
+![Mermaid](https://img.shields.io/badge/Mermaid-6_diagram_types-FF3670?logo=mermaid&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-mod-3178C6?logo=typescript&logoColor=white)
-![Lucide](https://img.shields.io/badge/Lucide-48_iconos-F56565?logo=lucide&logoColor=white)
+![Lucide](https://img.shields.io/badge/Lucide-48_icons-F56565?logo=lucide&logoColor=white)
 
 </div>
 
 ---
 
-## Qué hace
+## What it does
 
-Añade a Claude una herramienta, `show`, que pinta un bloque visual debajo de su respuesta cuando un dato se entiende mejor visto que leído. Claude solo envía los datos: el dibujo lo hace el mod, así que cada gráfico cuesta entre 100 y 400 tokens de salida y a Claude solo le vuelve la palabra «Mostrado.».
+It gives Claude a tool, `show`, that draws a visual block under its reply whenever data reads better seen than read. Claude only sends the data and the mod does the drawing, so a chart costs 100 to 400 output tokens and Claude only gets the word "Shown." back.
 
-### Gráficos
+### Charts
 
-![Gráficos](docs/graficos.png)
+![Charts](docs/charts.png)
 
-### Diagramas
+### Diagrams
 
-![Diagramas](docs/diagramas.png)
+![Diagrams](docs/diagrams.png)
 
-### Iconos (Lucide)
+### Icons (Lucide)
 
-![Iconos](docs/iconos.png)
+![Icons](docs/icons.png)
 
-### En la terminal
+### In the terminal
 
 ```
 Login    ████████████████████████████ 100
-Pagos    █████████████████████ 75
-Informes ███████████ 40
+Payments █████████████████████ 75
+Reports  ███████████ 40
 
-Diseno     ████████                     01/12→10/12
-Desarrollo        █████████████████████ 08/12→31/12
+Design ████████                     01/12→10/12
+Build         █████████████████████ 08/12→31/12
 
  ┌───────┐        ┌─────┐
  │ Front │        │ API │
@@ -52,93 +54,91 @@ Desarrollo        ████████████████████�
 
 ---
 
-## Instalar en otro equipo
+## Install
 
-El repositorio es privado: el equipo necesita acceso a él en GitHub y `gh auth login` hecho (o git con credenciales de GitHub).
+### Option A: as a plugin (recommended)
 
-### Opción A: como plugin (recomendada)
-
-En una sesión de Claude Code en la terminal:
+In a Claude Code session in the terminal:
 
 ```
 /plugin install visual --marketplace diegoperezg7/claude-visual-mod
 ```
 
-Responde `y` para añadir el marketplace y elige el alcance (usuario, para todos los proyectos). Se actualiza con `/plugin update visual`.
+Answer `y` to add the marketplace and pick the scope (user, for every project). Update it with `/plugin update visual`.
 
-### Opción B: desde una carpeta clonada
+### Option B: from a local clone
 
 ```bash
-git clone https://github.com/diegoperezg7/claude-visual-mod.git ~/Lab/claude-visual-mod
+git clone https://github.com/diegoperezg7/claude-visual-mod.git ~/claude-visual-mod
 ```
 
-Y en `~/.claude/settings.json`, dentro de `env` (varias rutas se separan con `:`):
+Then, in `~/.claude/settings.json`, under `env` (separate several paths with `:`):
 
 ```json
-"CLAUDE_CODE_PLUGIN_DIRS": "/Users/<usuario>/Lab/claude-visual-mod"
+"CLAUDE_CODE_PLUGIN_DIRS": "/Users/<you>/claude-visual-mod"
 ```
 
-Para una sola sesión, sin tocar la configuración: `claude --plugin-dir ~/Lab/claude-visual-mod`.
+For a single session without touching the settings: `claude --plugin-dir ~/claude-visual-mod`.
 
-> Usa una sola de las dos opciones: con las dos el mod se carga dos veces.
+> Use only one of the two options: with both, the mod loads twice.
 
-### Comprobar
+### Check it works
 
-1. Abre una sesión nueva (en VS Code: `Cmd+Shift+P`, «Developer: Reload Window»).
-2. `/mcp` debe listar `mcp__visual__show`.
-3. Prueba: *«Con la herramienta visual y datos inventados: un donut de tareas, un cronograma de diciembre y un diagrama de secuencia del login.»*
+1. Start a new session (in VS Code: `Cmd+Shift+P`, "Developer: Reload Window").
+2. `/mcp` should list `mcp__visual__show`.
+3. Try: *"Using the visual tool and made-up data: a donut of tasks, a December timeline and a login sequence diagram."*
 
 ---
 
-## Bloques
+## Blocks
 
-| Bloque | Para qué | VS Code / Desktop | Terminal |
+| Block | Use it for | VS Code / Desktop | Terminal |
 |---|---|---|---|
-| `kpi` | Cifras clave con variación e icono | Tarjetas | Tarjetas |
-| `bars` | Comparar valores, con `tone` de semáforo | SVG | Barras `█` |
-| `line` | Evolución de una o varias series | SVG | Sparkline `▁▄█` |
-| `gbars` | Barras agrupadas o apiladas | SVG | Valores por grupo |
-| `donut` | Reparto de un total | SVG | Barras con % |
-| `gantt` | Cronograma con fechas o números | SVG | Barras desplazadas |
-| `heatmap` | Matriz de intensidad | SVG | Tramas `░▒▓█` |
-| `table` | Tabla; los estados llevan punto de semáforo | Tabla | Tabla o lista |
-| `progress` | Avance, coloreado solo | Barra | Barra |
-| `compare` | Opción A frente a B | Tarjetas | Tarjetas |
-| `flow` | Cajas y flechas con iconos | SVG | Lista por pasos |
-| `mermaid` | Secuencia, estados, clases, ER, flowchart, xychart | SVG | Texto con cajas |
+| `kpi` | Key figures with change and icon | Cards | Cards |
+| `bars` | Comparing values, with a traffic-light `tone` | SVG | `█` bars |
+| `line` | One or more series over time | SVG | `▁▄█` sparkline |
+| `gbars` | Grouped or stacked bars | SVG | Values per group |
+| `donut` | Share of a total | SVG | Bars with % |
+| `gantt` | Timeline with dates or numbers | SVG | Offset bars |
+| `heatmap` | Intensity matrix | SVG | `░▒▓█` shades |
+| `table` | Table; status cells get a traffic-light dot | Table | Table or list |
+| `progress` | Progress, colored automatically | Bar | Bar |
+| `compare` | Option A versus B | Cards | Cards |
+| `flow` | Boxes and arrows with icons | SVG | Step list |
+| `mermaid` | Sequence, state, class, ER, flowchart, xychart | SVG | Box-drawing text |
 | `text` | Markdown | Markdown | Markdown |
 
-**Colores.** Semáforo para estados y avances (verde, ámbar, rojo); azul, naranja, violeta, rosa, pizarra e índigo para series. Cada `kpi`, `compare` y nodo de `flow` puede llevar `icon` con uno de los 48 nombres de la imagen de iconos.
+**Colors.** Traffic light for status and progress (green, amber, red); blue, orange, violet, pink, slate and indigo for series. Every `kpi`, `compare` item and `flow` node can take an `icon`, one of the 48 names in the icons image. Status words are recognized in English and Spanish.
 
-**Ancho.** Los SVG se encogen al ancho del panel; en paneles estrechos el `flow` se dibuja en vertical y las tablas pasan a lista.
+**Width.** SVGs shrink to the panel width; in narrow panels `flow` turns vertical and tables become lists.
 
 ---
 
-## Estructura
+## Layout
 
 ```
 .claude-plugin/
-  plugin.json          manifiesto del mod
-  marketplace.json     permite instalarlo con /plugin install
+  plugin.json          mod manifest
+  marketplace.json     enables /plugin install
 hooks/
-  hooks.json           módulo que carga Claude Code
-  register.tsx         herramienta show, generadores SVG y versión terminal
-  icons.ts             48 iconos de Lucide (ISC)
-  register.test.tsx    pruebas: claude plugin test .
-  vendor/mermaid.js    beautiful-mermaid empaquetado (213 KB)
-vendor-src/            adaptador ELK a dagre y receta del empaquetado
-docs/                  imágenes de este README
+  hooks.json           module Claude Code loads
+  register.tsx         the show tool, SVG generators and terminal version
+  icons.ts             48 Lucide icons (ISC)
+  register.test.tsx    tests: claude plugin test .
+  vendor/mermaid.js    bundled beautiful-mermaid (213 KB)
+vendor-src/            ELK to dagre adapter and bundle recipe
+docs/                  images for this README
 ```
 
-## Desarrollo
+## Development
 
 ```bash
-claude plugin validate .   # manifiesto, módulo y marketplace
-claude plugin test .       # 7 pruebas en terminal y VS Code
+claude plugin validate .   # manifest, module and marketplace
+claude plugin test .       # 7 tests in terminal and VS Code
 ```
 
-`hooks/vendor/mermaid.js` se regenera con los pasos de [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK no cabe en el límite de 1 MiB por fichero de los mods, así que se sustituye por [dagre](https://github.com/dagrejs/dagre).
+`hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).
 
-## Licencias de terceros
+## Third-party licenses
 
-[beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT), [dagre](https://github.com/dagrejs/dagre) y graphlib (MIT), [entities](https://github.com/fb55/entities) (BSD-2-Clause), [Lucide](https://lucide.dev) (ISC). Textos completos en `hooks/vendor/LICENSES.txt` y `hooks/icons.ts`.
+[beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT), [dagre](https://github.com/dagrejs/dagre) and graphlib (MIT), [entities](https://github.com/fb55/entities) (BSD-2-Clause), [Lucide](https://lucide.dev) (ISC). Full texts in `hooks/vendor/LICENSES.txt` and `hooks/icons.ts`. The Claude logo comes from [Simple Icons](https://simpleicons.org) (CC0) and is a trademark of Anthropic.

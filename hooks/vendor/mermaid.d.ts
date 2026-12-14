@@ -1,4 +1,4 @@
-// Tipos minimos del bundle de beautiful-mermaid que usa el mod.
+// Minimal types for the beautiful-mermaid bundle the mod uses.
 export function renderMermaidSVG(
   text: string,
   options?: { bg?: string; fg?: string; accent?: string; line?: string; muted?: string; transparent?: boolean; font?: string },

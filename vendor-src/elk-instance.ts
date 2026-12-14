@@ -1,15 +1,15 @@
 /**
- * Sustituto de ELK con dagre, para que el bundle quepa en el limite de 1 MiB
- * por fichero de los mods de Claude Code.
+ * ELK replacement built on dagre, so the bundle fits the 1 MiB per-file limit
+ * for Claude Code mods.
  *
- * Recibe el grafo en el formato JSON de ELK que construye beautiful-mermaid y
- * lo devuelve con las mismas propiedades que lee el renderer: x/y de cada nodo
- * relativos a su padre, width/height de los contenedores, y en cada arista
- * sections[0] (startPoint, bendPoints, endPoint) y la posicion de la etiqueta,
- * relativas al contenedor donde se declaro la arista.
+ * Takes the graph in the ELK JSON format that beautiful-mermaid builds and
+ * returns it with the properties the renderer reads: x/y of each node relative
+ * to its parent, width/height of containers, and on each edge sections[0]
+ * (startPoint, bendPoints, endPoint) plus the label position, relative to the
+ * container where the edge was declared.
  *
- * ponytail: dagre dibuja curvas y no rutas ortogonales, y las cabeceras de los
- * subgrafos pueden quedar justas; para paridad total haria falta ELK.
+ * ponytail: dagre is not ELK; subgraph headers can end up tight. Full parity
+ * would need ELK, which does not fit the size limit.
  */
 import dagre from '@dagrejs/dagre'
 
@@ -42,14 +42,14 @@ const num = (v: string | undefined, fallback: number) => {
   return Number.isFinite(n) ? n : fallback
 }
 
-// "[top=12,left=12,bottom=12,right=12]" -> 12 (el mayor de los cuatro)
+// "[top=12,left=12,bottom=12,right=12]" -> 12 (the largest of the four)
 const padding = (v: string | undefined, fallback: number) => {
   const all = [...(v ?? '').matchAll(/=(\d+(?:\.\d+)?)/g)].map(m => Number(m[1]))
   return all.length ? Math.max(...all) : fallback
 }
 
-// dagre da tramos en diagonal; el renderer los desvia por los margenes cuando
-// hay subgrafos. Se entregan ya en angulo recto, con el codo a mitad de tramo.
+// dagre returns diagonal segments; the renderer reroutes them through the margins
+// when there are subgraphs. They are handed over already orthogonal, elbow at mid-segment.
 export function orthogonal(points: Point[], horizontalFirst: boolean): Point[] {
   const out: Point[] = [points[0]!]
   for (const p of points.slice(1)) {
@@ -84,7 +84,7 @@ export function elkLayoutSync(graph: ElkNode): ElkNode {
   const nodes = new Map<string, ElkNode>()
   const parentOf = new Map<string, string | undefined>()
   const owners: { edge: ElkEdge; owner: string | undefined }[] = []
-  // Los puertos de ELK pasan a ser nodos minimos dentro de su subgrafo.
+  // ELK ports become 1x1 nodes inside their subgraph.
   const portOwner = new Map<string, string>()
 
   const walk = (node: ElkNode, parent: string | undefined) => {
@@ -104,7 +104,7 @@ export function elkLayoutSync(graph: ElkNode): ElkNode {
   }
   walk(graph, undefined)
 
-  // dagre no admite aristas a un contenedor: se llevan a su primer nodo hoja.
+  // dagre does not accept edges to a container: they go to its first leaf node.
   const leaf = (id: string): string => {
     const n = nodes.get(id)
     const first = n?.children?.[0]
@@ -120,7 +120,7 @@ export function elkLayoutSync(graph: ElkNode): ElkNode {
 
   dagre.layout(g)
 
-  // Esquina superior izquierda absoluta de cada nodo.
+  // Absolute top-left corner of each node.
   const abs = new Map<string, Point>()
   for (const id of nodes.keys()) {
     const d = g.node(id) as { x: number; y: number; width: number; height: number } | undefined

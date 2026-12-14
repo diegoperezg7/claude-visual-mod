@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 import { ICONS, iconSvg } from './icons'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
 
-// Bloques que Claude puede pedir. Formato compacto para gastar pocos tokens.
+// Blocks Claude can ask for. Compact format to keep token use low.
 type Kpi = { label: string; value: string | number; delta?: string; icon?: string }
 type Block =
   | { type: 'kpi'; items: Kpi[] }
@@ -21,31 +21,31 @@ type Block =
   | { type: 'compare'; title?: string; items: { title: string; points: string[]; tone?: Tone; icon?: string }[] }
 type Visual = { title?: string; blocks: Block[] }
 
-// Semaforo para estados y avances; el resto, colores categoricos sin cyan.
+// Traffic-light colors for status and progress; categorical colors for everything else.
 export const TONE = { ok: '#10b981', warn: '#f59e0b', bad: '#ef4444' } as const
 type Tone = keyof typeof TONE
 const SERIES = ['#3b82f6', '#f97316', '#8b5cf6', '#ec4899', '#64748b', '#6366f1']
 const FRAME = '#64748b'
 
-// Avance en porcentaje: verde >= 75, ambar >= 40, rojo por debajo.
+// Progress as a percentage: green >= 75, amber >= 40, red below.
 export const levelTone = (value: number, max = 100): Tone => {
   const pct = max > 0 ? (value / max) * 100 : 0
   return pct >= 75 ? 'ok' : pct >= 40 ? 'warn' : 'bad'
 }
-// Estado escrito en una celda: se colorea solo si se reconoce.
+// Status written in a table cell: colored only when recognized (Spanish or English).
 export function statusTone(text: string): Tone | undefined {
-  if (/bloque|error|fall|cancel|ca[ií]d|critic|rechaz|vencid|ko\b/i.test(text)) return 'bad'
-  if (/curso|pendiente|revisi|espera|parcial|riesgo|progreso|abiert|retras/i.test(text)) return 'warn'
-  if (/complet|hecho|listo|cerrad|resuelt|produc|activo|operativ|\bok\b|done|aprobad/i.test(text)) return 'ok'
+  if (/bloque|blocked|error|fall|fail|cancel|ca[ií]d|down\b|critic|rechaz|reject|vencid|overdue|ko\b/i.test(text)) return 'bad'
+  if (/curso|pendiente|pending|revisi|review|espera|waiting|parcial|partial|riesgo|risk|progreso|progress|abiert|open\b|retras|delay/i.test(text)) return 'warn'
+  if (/complet|hecho|listo|ready|cerrad|closed|resuelt|resolved|produc|activ|operativ|live\b|\bok\b|done|aprobad|approved/i.test(text)) return 'ok'
   return undefined
 }
 
-const INK = '#8a94a3' // gris legible sobre fondo claro y oscuro
+const INK = '#8a94a3' // gray that reads on both light and dark backgrounds
 const esc = (s: unknown) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString('es-ES') : String(+n.toFixed(2)))
+const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString('en-US') : String(+n.toFixed(2)))
 
-// ---------- SVG (VS Code y Desktop) ----------
+// ---------- SVG (VS Code and Desktop) ----------
 
 export function barsSvg(items: { label: string; value: number; tone?: Tone }[]): string {
   const w = 560, row = 26, labelW = 140, h = items.length * row + 8
@@ -83,7 +83,7 @@ export function lineSvg(labels: string[], series: { name: string; values: number
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Inter,system-ui,sans-serif">${grid.join('')}${xs.join('')}${lines.join('')}${legend.join('')}</svg>`
 }
 
-// Capas por distancia desde las raices: un layout sencillo y suficiente para flujos.
+// Layers by distance from the roots: a simple layout that is enough for flows.
 export function layers(nodes: { id: string }[], edges: [string, string, string?][]): string[][] {
   const level = new Map<string, number>(nodes.map(n => [n.id, 0]))
   for (let pass = 0; pass < nodes.length; pass++) {
@@ -146,7 +146,7 @@ export function flowSvg(nodes: { id: string; label: string; icon?: string }[], e
 export function donutSvg(items: { label: string; value: number; tone?: Tone }[], center?: string): string {
   const r = 62, sw = 18, c = 2 * Math.PI * r, cx = 86, cy = 86
   const total = items.reduce((a, i) => a + Math.max(0, i.value), 0) || 1
-  const gap = items.length > 1 ? sw + 4 : 0 // hueco para que se vean las puntas redondeadas
+  const gap = items.length > 1 ? sw + 4 : 0 // gap so the rounded caps stay visible
   let at = 0
   const color = (it: { tone?: Tone }, k: number) => (it.tone && TONE[it.tone]) || SERIES[k % SERIES.length]
   const arcs = items.map((it, k) => {
@@ -191,7 +191,7 @@ export function gbarsSvg(labels: string[], series: { name: string; values: numbe
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Inter,system-ui,sans-serif">${grid.join('')}${bars.join('')}${legend.join('')}</svg>`
 }
 
-// Fechas ISO o numeros: todo a numero para poder escalar.
+// ISO dates or numbers: everything becomes a number so it can be scaled.
 const toNum = (v: string | number) => (typeof v === 'number' ? v : Date.parse(v))
 const isDate = (v: string | number) => typeof v === 'string' && !Number.isNaN(Date.parse(v))
 const short = (v: number, date: boolean) => (date ? new Date(v).toISOString().slice(5, 10).split('-').reverse().join('/') : fmt(v))
@@ -228,7 +228,7 @@ export function heatSvg(rows: string[], cols: string[], values: number[][]): str
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Inter,system-ui,sans-serif">${head.join('')}${cells.join('')}</svg>`
 }
 
-// ---------- Texto (terminal) ----------
+// ---------- Text (terminal) ----------
 
 export function barsText(items: { label: string; value: number }[], width = 32): string[] {
   const max = Math.max(...items.map(i => i.value), 0) || 1
@@ -280,12 +280,12 @@ export function heatText(rows: string[], cols: string[], values: number[][]): st
 
 // ---------- Mod ----------
 
-const DESCRIPTION = `Muestra al usuario un bloque visual (KPIs, graficos, tablas, progreso, diagramas de flujo) bajo tu respuesta, en terminal y VS Code.
-Usalo cuando un dato se entienda mejor visto que leido: comparativas, evoluciones, estados de tareas, arquitecturas o flujos. No lo uses para respuestas cortas ni repitas en texto lo que ya muestra.
-Bloques: kpi{items[{label,value,delta?,icon?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]} (from/to fecha ISO o numero), heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?}]}.
-icon? opcional en kpi, compare y nodos de flow, uno de: ${Object.keys(ICONS).join(' ')}.
-mermaid{title?,code}: diagramas de secuencia, estados, clases, entidad-relacion, flowchart o xychart-beta en sintaxis Mermaid.
-No repitas en el bloque el title general. tone = ok|warn|bad (semaforo). progress y los estados de las tablas se colorean solos.`
+const DESCRIPTION = `Shows the user a visual block (KPIs, charts, tables, progress, diagrams) under your reply, in the terminal and VS Code.
+Use it when data reads better seen than read: comparisons, trends, task status, architectures or flows. Do not use it for short answers, and do not repeat in text what it already shows.
+Blocks: kpi{items[{label,value,delta?,icon?}]}, bars{title?,items[{label,value,tone?}]}, line{title?,labels[],series[{name,values[]}]}, table{title?,columns[],rows[][]}, progress{title?,items[{label,value,max?}]}, flow{title?,nodes[{id,label}],edges[[from,to,label?]]}, text{md}, donut{title?,center?,items[{label,value,tone?}]}, gbars{title?,stacked?,labels[],series[{name,values[]}]}, gantt{title?,items[{label,from,to,tone?}]} (from/to ISO date or number), heatmap{title?,rows[],cols[],values[][]}, compare{title?,items[{title,points[],tone?}]}.
+optional icon? on kpi, compare and flow nodes, one of: ${Object.keys(ICONS).join(' ')}.
+mermaid{title?,code}: sequence, state, class, entity-relationship, flowchart or xychart-beta diagrams in Mermaid syntax.
+Do not repeat the overall title inside a block. tone = ok|warn|bad (traffic light). progress and table status cells are colored automatically.`
 
 const isVisual = (tool: string) => /(^|__)show$/.test(tool) && tool.includes('visual')
 
@@ -316,9 +316,9 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Al modelo solo le vuelve una palabra: el contenido ya lo escribio el.
-  // Herramienta registrada como MCP: el resultado tiene que ser texto, no un objeto.
-  on('tool.run', { tool: 'mcp__visual__show' }, () => ({ result: 'Mostrado.' }))
+  // The model only gets one word back: it already wrote the content.
+  // A tool registered as MCP must return text, not an object.
+  on('tool.run', { tool: 'mcp__visual__show' }, () => ({ result: 'Shown.' }))
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (!isVisual(e.props.tool) || e.props.isErrored) return next(e)
@@ -327,10 +327,10 @@ export const register: Register = on => {
     const ui = $.ui.resolve(e) as any
     const { Box, Text } = ui
     const hasSvg = e.surface === 'vscode' || e.surface === 'desktop'
-    // Ancho disponible en celdas; en VS Code y Desktop ~7 px por celda.
+    // Available width in cells.
     const cols = e.viewport?.columns ?? 100
-    // ponytail: VS Code informa menos columnas de las que caben en su fuente proporcional; suelo de 70
-    // hasta medir el ancho real del panel.
+    // ponytail: VS Code reports fewer columns than its proportional font fits; floor of 70
+    // until the real panel width can be measured.
     const room = Math.max(hasSvg ? 70 : 24, cols - 8)
     const isNarrow = room < 72
 
@@ -340,7 +340,7 @@ export const register: Register = on => {
     }
     const head = (t?: string) => (t ? <Text bold>{t}</Text> : null)
     const svg = (source: string, alt: string) => {
-      // Sin width: VS Code y Desktop lo dibujan a su ancho natural y lo encogen solos si el panel es menor.
+      // No width: VS Code and Desktop draw it at its natural width and shrink it when the panel is narrower.
       return <ui.Svg source={source} alt={alt} />
     }
     const cell = (v: unknown) => {
@@ -364,7 +364,7 @@ export const register: Register = on => {
             </Box>
           )
         case 'bars':
-          if (hasSvg) return <Box flexDirection="column">{head(b.title)}{svg(barsSvg(b.items), b.title ?? 'Grafico de barras')}</Box>
+          if (hasSvg) return <Box flexDirection="column">{head(b.title)}{svg(barsSvg(b.items), b.title ?? 'Bar chart')}</Box>
           {
             const width = Math.max(8, Math.min(48, room - Math.max(...b.items.map(it => it.label.length)) - 10))
             const toneOf = (k: number) => { const t = b.items[k]?.tone; return t && TONE[t] ? TONE[t] : SERIES[0] }
@@ -380,7 +380,7 @@ export const register: Register = on => {
             <Box flexDirection="column">
               {head(b.title)}
               {hasSvg
-                ? svg(lineSvg(b.labels, b.series), b.title ?? 'Grafico de lineas')
+                ? svg(lineSvg(b.labels, b.series), b.title ?? 'Line chart')
                 : lines(b.series.map(s => `${s.name}: ${spark(s.values)}  ${fmt(s.values[0] ?? 0)} → ${fmt(s.values.at(-1) ?? 0)}`))}
             </Box>
           )
@@ -419,15 +419,15 @@ export const register: Register = on => {
             </Box>
           )
         case 'flow':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3), b.title ?? 'Diagrama de flujo') : lines(flowText(b.nodes, b.edges))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(flowSvg(b.nodes, b.edges, isNarrow && layers(b.nodes, b.edges).length > 3), b.title ?? 'Flow diagram') : lines(flowText(b.nodes, b.edges))}</Box>
         case 'donut':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(donutSvg(b.items, b.center), b.title ?? 'Grafico de donut') : lines(donutText(b.items, Math.max(8, Math.min(32, room - 20))))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(donutSvg(b.items, b.center), b.title ?? 'Donut chart') : lines(donutText(b.items, Math.max(8, Math.min(32, room - 20))))}</Box>
         case 'gbars':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(gbarsSvg(b.labels, b.series, b.stacked), b.title ?? 'Grafico de barras agrupadas') : lines(gbarsText(b.labels, b.series))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(gbarsSvg(b.labels, b.series, b.stacked), b.title ?? 'Grouped bar chart') : lines(gbarsText(b.labels, b.series))}</Box>
         case 'gantt':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(ganttSvg(b.items), b.title ?? 'Cronograma') : lines(ganttText(b.items, Math.max(10, Math.min(48, room - 32))))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(ganttSvg(b.items), b.title ?? 'Timeline') : lines(ganttText(b.items, Math.max(10, Math.min(48, room - 32))))}</Box>
         case 'heatmap':
-          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(heatSvg(b.rows, b.cols, b.values), b.title ?? 'Mapa de calor') : lines(heatText(b.rows, b.cols, b.values))}</Box>
+          return <Box flexDirection="column">{head(b.title)}{hasSvg ? svg(heatSvg(b.rows, b.cols, b.values), b.title ?? 'Heatmap') : lines(heatText(b.rows, b.cols, b.values))}</Box>
         case 'compare':
           return (
             <Box flexDirection="column">
@@ -443,8 +443,8 @@ export const register: Register = on => {
             </Box>
           )
         case 'mermaid': {
-          // Un diagrama mal escrito no debe tumbar el resto del bloque.
-          // SVG con la disposicion de dagre (ver vendor-src); si algo falla, el texto de la terminal.
+          // A malformed diagram must not break the rest of the block.
+          // SVG laid out with dagre (see vendor-src); on failure, the terminal text version.
           let picture: string | undefined
           if (hasSvg) {
             try {
@@ -453,12 +453,12 @@ export const register: Register = on => {
               picture = undefined
             }
           }
-          if (picture) return <Box flexDirection="column">{head(b.title)}{svg(picture, b.title ?? 'Diagrama')}</Box>
+          if (picture) return <Box flexDirection="column">{head(b.title)}{svg(picture, b.title ?? 'Diagram')}</Box>
           let ascii: string
           try {
             ascii = renderMermaidASCII(b.code, { colorMode: 'none' })
           } catch (err) {
-            return <Text color={TONE.bad}>Diagrama no valido: {String((err as Error)?.message ?? err).slice(0, 120)}</Text>
+            return <Text color={TONE.bad}>Invalid diagram: {String((err as Error)?.message ?? err).slice(0, 120)}</Text>
           }
           return <Box flexDirection="column">{head(b.title)}{lines(ascii.replace(/\s+$/gm, '').split('\n'))}</Box>
         }
