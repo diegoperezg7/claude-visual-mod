@@ -157,7 +157,7 @@ docs/                  images for this README
 
 ```bash
 claude plugin validate .   # manifest, module and marketplace
-claude plugin test .       # 18 tests in terminal, VS Code and Desktop
+claude plugin test .       # 19 tests in terminal, VS Code and Desktop
 ```
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).

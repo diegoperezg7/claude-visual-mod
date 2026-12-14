@@ -150,29 +150,78 @@ export function wrap2(s: string, n: number): string[] {
   return [first, fit(words.join(' '), n)]
 }
 
-// A picture Claude draws itself. Defence in two layers: it is always drawn as a plain image (never in
-// Desktop's interactive frame, where it could run), and only allowlisted elements survive, without
-// event handlers or links that leave the picture. Repeated until stable so removals cannot rebuild a tag.
-const SVG_TAGS = new Set(`svg g path rect circle ellipse line polyline polygon text tspan textpath defs lineargradient
-radialgradient stop title desc clippath mask pattern marker symbol use style filter fegaussianblur feoffset feblend
-feflood fecomposite femerge femergenode fedropshadow fecolormatrix logo`.split(/\s+/))
+// A picture Claude draws itself. Two layers: it is always drawn as a plain image (never in Desktop's
+// interactive frame, where it could run), and it is rebuilt, not filtered: a linear scan copies only
+// allowlisted elements and attributes into new markup. No <style> and no style attribute (CSS is too
+// rich to vet), url() only to a local #id, href only to a local #id, every & re-escaped so entities
+// cannot spell anything. Unknown elements are dropped; script-like ones with their content.
+const SVG_TAGS = new Set(`svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient
+radialGradient stop title desc clipPath mask pattern marker symbol use filter feGaussianBlur feOffset feBlend feFlood
+feComposite feMerge feMergeNode feDropShadow feColorMatrix logo`.split(/\s+/).map(t => t.toLowerCase()))
+const SKIP_BODY = new Set(['script', 'style', 'foreignobject', 'iframe', 'object', 'embed', 'audio', 'video', 'noscript'])
+const SVG_ATTRS = new Set(`id viewBox width height x y x1 y1 x2 y2 cx cy r rx ry fx fy d points fill fill-opacity fill-rule
+stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-miterlimit
+opacity transform font-family font-size font-weight font-style text-anchor dominant-baseline alignment-baseline
+letter-spacing word-spacing text-decoration textLength lengthAdjust startOffset offset stop-color stop-opacity
+gradientUnits gradientTransform spreadMethod patternUnits patternTransform preserveAspectRatio marker-start marker-mid
+marker-end markerWidth markerHeight markerUnits refX refY orient clip-path clip-rule clipPathUnits mask maskUnits filter
+filterUnits stdDeviation dx dy in in2 result mode operator values type flood-color flood-opacity rotate visibility display
+paint-order vector-effect href xlink:href xmlns xmlns:xlink name size`.split(/\s+/).map(t => t.toLowerCase()))
+const safeValue = (name: string, v: string) => {
+  if (/^(xlink:)?href$/.test(name)) return /^#[\w.-]+$/.test(v)
+  if (name === 'xmlns' || name === 'xmlns:xlink') return /^http:\/\/www\.w3\.org\/(2000\/svg|1999\/xlink)$/.test(v)
+  return !/[<>\\&]|javascript:|expression|@import/i.test(v) && !/url\(\s*(?!#[\w.-]+\s*\))/i.test(v)
+}
+const attrEsc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 export function cleanSvg(code: string): string {
-  if (code.length > 200_000) throw new Error('SVG too large')
-  let s = code.trim().replace(/<\?xml[^>]*>|<!DOCTYPE[^>]*>|<!--[\s\S]*?-->/gi, '').trim()
-  if (!/^<svg\b/i.test(s)) throw new Error('code must be one <svg> element')
-  for (let prev = ''; prev !== s;) {
-    prev = s
-    s = s
-      .replace(/<(script|style)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (m, tag: string, body: string) =>
-        tag.toLowerCase() === 'style' && !/@import|url\(\s*(?!['"]?#)|expression|javascript:|</i.test(body) ? m : '')
-      .replace(/<(\/?)([a-zA-Z][\w:.-]*)([^>]*)>/g, (m, _c, name: string) => (SVG_TAGS.has(name.toLowerCase()) ? m : ''))
-      .replace(/\s(on[a-z]+|formaction)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/\s((?:xlink:)?href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, _a, v) => (/^["']?#/.test(v) ? m : ''))
-      .replace(/url\(\s*(?!['"]?#)[^)]*\)/gi, 'none')
-      .replace(/javascript:/gi, '')
+  if (code.length > 60_000) throw new Error('SVG too large')
+  const src = code.trim(), lower = src.toLowerCase()
+  const out: string[] = []
+  const attrRe = /[\s/]*([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/y
+  const open: string[] = []
+  let i = 0, root = false
+  while (i < src.length) {
+    const lt = src.indexOf('<', i)
+    if (lt < 0) { out.push(src.slice(i).replace(/</g, '&lt;')); break }
+    if (lt > i && open.length) out.push(src.slice(i, lt))
+    if (src.startsWith('<!--', lt)) { const e = src.indexOf('-->', lt); i = e < 0 ? src.length : e + 3; continue }
+    if (src[lt + 1] === '!' || src[lt + 1] === '?') { const e = src.indexOf('>', lt); i = e < 0 ? src.length : e + 1; continue }
+    const close = src[lt + 1] === '/'
+    const nm = /^[a-zA-Z][\w:.-]*/.exec(src.slice(lt + (close ? 2 : 1), lt + 80))
+    if (!nm) { if (open.length) out.push('&lt;'); i = lt + 1; continue }
+    const tag = nm[0], low = tag.toLowerCase()
+    // Attributes, read with a sticky regex (linear) until the tag ends.
+    let j = lt + (close ? 2 : 1) + tag.length
+    const attrs: string[] = []
+    let selfClose = false
+    for (;;) {
+      while (j < src.length && /\s/.test(src[j]!)) j++
+      if (j >= src.length) break
+      if (src[j] === '>') { j++; break }
+      if (src.startsWith('/>', j)) { selfClose = true; j += 2; break }
+      attrRe.lastIndex = j
+      const m = attrRe.exec(src)
+      if (!m || attrRe.lastIndex === j) { j++; continue }
+      j = attrRe.lastIndex
+      const an = m[1]!.toLowerCase(), av = m[2] ?? m[3] ?? m[4] ?? ''
+      if (SVG_ATTRS.has(an) && safeValue(an, av)) attrs.push(`${m[1]}="${attrEsc(av)}"`)
+    }
+    i = j
+    if (!close && SKIP_BODY.has(low) && !selfClose) {
+      const e = lower.indexOf(`</${low}`, i)
+      i = e < 0 ? src.length : (src.indexOf('>', e) + 1 || src.length)
+      continue
+    }
+    if (!SVG_TAGS.has(low)) continue
+    if (!root) { if (close || low !== 'svg') throw new Error('code must be one <svg> element'); root = true }
+    if (close) { if (open.at(-1) === tag) out.push(`</${open.pop()}>`); continue }
+    if (low === 'svg' && !open.length && !attrs.some(x => x.startsWith('xmlns='))) attrs.unshift('xmlns="http://www.w3.org/2000/svg"')
+    out.push(`<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}${selfClose ? '/>' : '>'}`)
+    if (!selfClose) open.push(tag)
   }
-  if (!/^<svg\b[^>]*\sxmlns=/i.test(s)) s = s.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"')
-  return s
+  if (!root) throw new Error('code must be one <svg> element')
+  while (open.length) out.push(`</${open.pop()}>`)
+  return out.join('')
 }
 
 // <logo name="docker" x y size/> becomes the official logo; an unknown name stays as its text.
