@@ -1,5 +1,13 @@
 {
   "name": "claude-visual",
-  "owner": { "name": "Diego Pérez" },
-  "plugins": [{ "name": "visual", "source": "./" }]
+  "owner": {
+    "name": "Diego Pérez"
+  },
+  "plugins": [
+    {
+      "name": "visual",
+      "source": "./"
+    }
+  ],
+  "description": "Claude Visual: charts, diagrams and icons in Claude Code replies"
 }

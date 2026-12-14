@@ -1,9 +1,9 @@
-# Como se genera hooks/vendor/mermaid.js
+# How hooks/vendor/mermaid.js is built
 
-beautiful-mermaid 1.1.3 con su `src/elk-instance.ts` sustituido por `vendor-src/elk-instance.ts`
-(adaptador a @dagrejs/dagre 3.1.5): ELK no cabe en el limite de 1 MiB por fichero de los mods.
+beautiful-mermaid 1.1.3 with its `src/elk-instance.ts` replaced by `vendor-src/elk-instance.ts`
+(an adapter to @dagrejs/dagre 3.1.5): ELK does not fit the 1 MiB per-file limit for mods.
 
-1. Bajar beautiful-mermaid 1.1.3, entities 7.0.1, @dagrejs/dagre 3.1.5 y @dagrejs/graphlib 4.1.0 a `node_modules/`.
-2. Copiar `node_modules/beautiful-mermaid/src` y reemplazar `src/elk-instance.ts` por el de esta carpeta.
-3. `export { renderMermaidSVG, renderMermaidASCII } from "./src/index.ts"` en `entry.js`.
+1. Fetch beautiful-mermaid 1.1.3, entities 7.0.1, @dagrejs/dagre 3.1.5 and @dagrejs/graphlib 4.1.0 into `node_modules/`.
+2. Copy `node_modules/beautiful-mermaid/src` and replace `src/elk-instance.ts` with the one in this folder.
+3. Put `export { renderMermaidSVG, renderMermaidASCII } from "./src/index.ts"` in `entry.js`.
 4. `npx esbuild@0.25.0 entry.js --bundle --format=esm --platform=neutral --main-fields=module,main --minify --outfile=mermaid.js`

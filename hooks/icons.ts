@@ -1,4 +1,4 @@
-// Iconos de Lucide (lucide-react 0.575.0), copiados tal cual. Licencia del paquete:
+// Lucide icons (lucide-react 0.575.0), copied as is. Package license:
 // ISC License
 //
 // Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
