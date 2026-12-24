@@ -23,25 +23,23 @@ fits "$f" "$2" || exit 4
 base64 < "$f"`
 const OPEN = 'case "$1" in "~/"*) f="$HOME/${1#??}";; *) f="$1";; esac; [ -f "$f" ] || exit 3; open "$f"'
 
-// What one call showed stays as it was, even if the file is written again or deleted later.
+// Read once, when the tool runs: a drawing may not start a process with what the model wrote, and it
+// is cancelled by the next one. What a call showed stays as it was even if the file changes later.
 const KEEP = 12
-const cache = new Map<string, Promise<Img>>()
+const shown = new Map<string, Map<string, Img>>()
+export const imagesOf = (id: string) => shown.get(id)
 
-export function loadImage($: any, id: string, path: unknown, maxBytes: number): Promise<Img> {
-  if (typeof path !== 'string' || !/^(\/|~\/)/.test(path)) return Promise.resolve({ error: 'absolute path needed' })
-  const key = `${id}:${maxBytes}:${path}`
-  const hit = cache.get(key)
-  if (hit) return hit
-  const job = readImage($, path, maxBytes).then(img => {
-    if ('error' in img) cache.delete(key) // the next redraw tries again
-    return img
-  })
-  cache.set(key, job)
-  while (cache.size > KEEP) cache.delete(cache.keys().next().value!)
-  return job
+export async function loadImages($: any, id: string, paths: string[], maxBytes: number): Promise<Map<string, Img>> {
+  const imgs = new Map<string, Img>()
+  const each = Math.floor(maxBytes / Math.max(1, paths.length))
+  await Promise.all(paths.map(async p => { imgs.set(p, await readImage($, p, each)) }))
+  shown.set(id, imgs)
+  while (shown.size > KEEP) shown.delete(shown.keys().next().value!)
+  return imgs
 }
 
 async function readImage($: any, path: string, maxBytes: number): Promise<Img> {
+  if (!/^(\/|~\/)/.test(path)) return { error: 'absolute path needed' }
   try {
     const r = await $.process.run(['sh', '-c', READ, 'visual', path, String(maxBytes)], { cwd: '/', timeoutMs: 15_000 })
     if (r.exitCode === 3) return { error: 'file not found' }

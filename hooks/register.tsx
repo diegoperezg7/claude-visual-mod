@@ -4,7 +4,7 @@ import type { Register } from 'claude-code'
 import type { Shown } from '../types'
 
 import { ICONS, iconSvg } from './icons'
-import { type Img, loadImage, openFile } from './image'
+import { type Img, imagesOf, loadImages, openFile } from './image'
 import { EXTRA, LOGOS, logoKeys, logoName, logoSvg } from './logos'
 import { mermaidKind, parseMindmap, parsePie, parseTimeline } from './mermaid-extra'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
@@ -1053,7 +1053,7 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
         const img = imgs?.get(path)
         const ok = img && 'png' in img ? img : undefined
         const box = ok && fitBox(ok.width, ok.height, room, height, pics?.cell)
-        // VS Code has no picture element for files, and the history pane does not load them: words and a button.
+        // VS Code, the history pane and a session opened again have no picture: words and a button.
         return (
           <Box flexDirection="column">
             {head(b.title)}
@@ -1109,6 +1109,7 @@ export async function loadLogos($: any, v: Visual): Promise<void> {
   }
 }
 
+// One tree carries 2 MiB of pictures: the files of a call share most of it, charts get what is left.
 const IMAGE_BYTES = 1.4 * 1024 * 1024
 const PNG_KEEP = 40
 // Homebrew's folders on PATH (a session started from an app may lack them), and a folder that always
@@ -1204,13 +1205,19 @@ export const register: Register = on => {
     return { text: '' }
   })
 
-  // The model only gets one word back: it already wrote the content.
+  // The model only gets one word back, or which files could not be shown: it already wrote the content.
   // A tool registered as MCP must return text, not an object.
   on('tool.run', { tool: 'mcp__visual__show' }, async ($, e) => {
     const input = e as unknown as Visual
     if (Array.isArray(input.blocks)) {
       const at = new Date().toTimeString().slice(0, 5)
       await update($, history, list => [...list, { at, input: { title: input.title, lang: input.lang, blocks: input.blocks } }].slice(-20))
+      const paths = [...new Set(input.blocks.flatMap(b => (b?.type === 'image' ? [String(b.path ?? '')] : [])))]
+      if (paths.length) {
+        const imgs = await loadImages($, String((e as any).tool_use_id), paths, IMAGE_BYTES)
+        const failed = [...imgs].flatMap(([p, img]) => ('error' in img ? [`${p} (${img.error})`] : []))
+        if (failed.length) return { result: `Shown, without these images: ${failed.join(', ')}` }
+      }
     }
     return { result: 'Shown.' }
   })
@@ -1239,11 +1246,7 @@ export const register: Register = on => {
     const v = e.props.input as Visual
     if (!v || !Array.isArray(v.blocks)) return next(e)
     await loadLogos($, v)
-    // One tree carries 2 MiB of pictures: files share most of it, charts get what is left.
-    const paths = e.surface === 'vscode' ? [] : [...new Set(v.blocks.flatMap(b => (b.type === 'image' ? [String(b.path ?? '')] : [])))]
-    const imgs = new Map<string, Img>()
-    const each = Math.floor(IMAGE_BYTES / Math.max(1, paths.length))
-    await Promise.all(paths.map(async p => { imgs.set(p, await loadImage($, String(e.props.tool_use_id), p, each)) }))
+    const imgs = imagesOf(String(e.props.tool_use_id))
     if (e.surface !== 'terminal') return view($, e, v, '', e.viewport?.columns, undefined, e.viewport?.rows, imgs)
     // Terminal: a first pass lists the SVGs, they are turned into PNG (cached), the second draws them.
     const cell = (await $.state.get({ plugin: 'engine', key: 'cellPixels' }))?.value as Pics['cell']
@@ -1252,13 +1255,13 @@ export const register: Register = on => {
     const png = new Map<string, string>()
     // The engine refuses a whole tree whose pictures pass 2 MiB: keep under it, the rest as text.
     let budget = 1.9 * 1024 * 1024
-    for (const img of imgs.values()) if ('png' in img) budget -= (img.png.length * 3) / 4
+    for (const img of imgs?.values() ?? []) if ('png' in img) budget -= (img.png.length * 3) / 4
     for (const w of want) {
       const out = await toPng($, w.svg, w.px)
       const bytes = out ? (out.length * 3) / 4 : 0
       if (out && bytes <= budget) { png.set(`${w.px}:${w.svg}`, out); budget -= bytes }
     }
-    const tree = view($, e, v, '', e.viewport?.columns, png.size || imgs.size ? { png, cell } : undefined, e.viewport?.rows, imgs)
+    const tree = view($, e, v, '', e.viewport?.columns, png.size || imgs?.size ? { png, cell } : undefined, e.viewport?.rows, imgs)
     // A chart left as text says why, so a missing picture can be told from a missing rsvg-convert.
     if (png.size >= want.length || hasRsvg === false || !pngError) return tree
     const { Box, Text } = $.ui.resolve(e) as any
