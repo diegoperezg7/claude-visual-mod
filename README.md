@@ -66,6 +66,13 @@ Build         █████████████████████ 08
      ◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
 ```
 
+**Inside tmux** pictures need tmux 3.3 or later with these two lines in `~/.tmux.conf`, and Claude Code started again after setting them:
+
+```
+set -g allow-passthrough on
+set -g focus-events on
+```
+
 ---
 
 ## Install
@@ -127,6 +134,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 | `flow` | Boxes and arrows with icons | SVG | Step list |
 | `mermaid` | Sequence, state, class, ER, flowchart, xychart, pie, mindmap, timeline | SVG | Box-drawing text or list |
 | `svg` | **The default.** A visual Claude designs for the content of each reply, with `<logo name="docker" .../>` for official logos | SVG (rebuilt from an allowlist, static) | Its `ascii` version |
+| `image` | A real screenshot or photo on this machine, by absolute path | Desktop: the picture. VS Code: its description and a button that opens it | Its description and path |
 | `text` | Markdown | Markdown | Markdown |
 
 **Colors.** Traffic light for status and progress (green, amber, red); blue, orange, violet, pink, slate and indigo for series. Every `kpi`, `compare` item and `flow` node can take an `icon`: one of the 48 names in the icons image, or the official logo of any of about 3,800 technologies, brands and AI models (`docker`, `postgres`, `azure`, `aws`, `pytorch`, `word`, `openai`, `claude`, `deepseek`, `qwen`...). The 119 most common are in the module; the rest sit in `logos/` and are read the first time a visual names one. Logos are bundled, so they need no network. In the `svg` block scripts, event handlers, embedded documents and external links are removed before it is drawn. Status words are recognized in English and Spanish.
@@ -152,6 +160,7 @@ For a single session without touching the settings: `claude --plugin-dir ~/claud
 hooks/
   hooks.json           module Claude Code loads
   register.tsx         the show tool, SVG generators, export and terminal version
+  image.ts             reads the files of the image block
   mermaid-extra.ts     pie, mindmap and timeline parsers
 types/index.d.ts       state kept for the history pane
   icons.ts             48 Lucide icons (ISC)
@@ -167,7 +176,7 @@ docs/                  images for this README
 
 ```bash
 claude plugin validate .   # manifest, module and marketplace
-claude plugin test .       # 30 tests in terminal, VS Code and Desktop
+claude plugin test .       # 33 tests in terminal, VS Code and Desktop
 ```
 
 `hooks/vendor/mermaid.js` is rebuilt with the steps in [`vendor-src/BUILD.md`](vendor-src/BUILD.md). ELK does not fit the 1 MiB per-file limit for mods, so it is replaced by [dagre](https://github.com/dagrejs/dagre).
