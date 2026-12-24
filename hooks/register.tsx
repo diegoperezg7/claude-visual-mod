@@ -4,6 +4,7 @@ import type { Register } from 'claude-code'
 import type { Shown } from '../types'
 
 import { ICONS, iconSvg } from './icons'
+import { type Img, imagesOf, loadImages, openFile } from './image'
 import { EXTRA, LOGOS, logoKeys, logoName, logoSvg } from './logos'
 import { mermaidKind, parseMindmap, parsePie, parseTimeline } from './mermaid-extra'
 import { renderMermaidASCII, renderMermaidSVG } from './vendor/mermaid'
@@ -30,13 +31,14 @@ type Block =
   | { type: 'waterfall'; title?: string; items: { label: string; value: number; total?: boolean }[] }
   | { type: 'gauge'; title?: string; items: { label: string; value: number; max?: number; unit?: string; lowerIsBetter?: boolean }[] }
   | { type: 'svg'; title?: string; alt?: string; code: string; ascii?: string }
+  | { type: 'image'; title?: string; alt?: string; path: string }
 type Visual = { title?: string; lang?: Lang; blocks: Block[] }
 type Lang = 'es' | 'en'
 
 // The few strings the mod writes itself; everything else comes from Claude, already in the user's language.
 const TEXT = {
-  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy image', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', copiedImg: 'Image copied', zoom: 'Zoom', noZoom: 'Could not open it (needs macOS and rsvg-convert)', failed: 'Export failed' },
-  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar imagen', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', copiedImg: 'Imagen copiada', zoom: 'Ampliar', noZoom: 'No se pudo abrir (requiere macOS y rsvg-convert)', failed: 'No se pudo exportar' },
+  en: { locale: 'en-US', bar: 'Bar chart', line: 'Line chart', flow: 'Flow diagram', donut: 'Donut chart', gbars: 'Grouped bar chart', gantt: 'Timeline', heat: 'Heatmap', diagram: 'Diagram', invalid: 'Invalid diagram', timeline: 'Timeline', radar: 'Radar chart', funnel: 'Funnel', waterfall: 'Waterfall chart', gauge: 'Gauge', picture: 'Picture', save: 'Save SVG', copy: 'Copy image', saved: 'Saved', noPng: '(no PNG: install rsvg-convert)', copied: 'SVG copied', copiedImg: 'Image copied', zoom: 'Zoom', noZoom: 'Could not open it (needs macOS and rsvg-convert)', noOpen: 'Could not open the file', failed: 'Export failed' },
+  es: { locale: 'es-ES', bar: 'Grafico de barras', line: 'Grafico de lineas', flow: 'Diagrama de flujo', donut: 'Grafico de donut', gbars: 'Barras agrupadas', gantt: 'Cronograma', heat: 'Mapa de calor', diagram: 'Diagrama', invalid: 'Diagrama no valido', timeline: 'Linea de tiempo', radar: 'Grafico radar', funnel: 'Embudo', waterfall: 'Cascada', gauge: 'Indicador', picture: 'Imagen', save: 'Guardar SVG', copy: 'Copiar imagen', saved: 'Guardado', noPng: '(sin PNG: instala rsvg-convert)', copied: 'SVG copiado', copiedImg: 'Imagen copiada', zoom: 'Ampliar', noZoom: 'No se pudo abrir (requiere macOS y rsvg-convert)', noOpen: 'No se pudo abrir el archivo', failed: 'No se pudo exportar' },
 }
 
 // Traffic-light colors for status and progress; categorical colors for everything else.
@@ -729,6 +731,7 @@ svg{alt,code,ascii,title?}: code is one <svg> with a viewBox, 760 wide at most. 
 Logos: <logo name="docker" x="10" y="10" size="24"/>. About 3,800 official logos: every language, library, framework, database, cloud (aws, microsoftazure, googlecloud), DevOps and office tool (word, powerpoint, pdf), and every AI provider and model (openai, claude, gemini, deepseek, qwen, mistral, llama, grok, ollama, huggingface). name is the product in lowercase without spaces (nodedotjs or nodejs). Never draw a logo by hand; an unknown name is drawn as its text.
 ascii (required): the same content for the terminal, 44 columns at most, boxes stacked vertically with ┌─┐│└┘ and arrows ↓ →.
 The title goes once, in the visual's title: not as block title, inside the svg or in ascii.
+image{path,alt,title?}: a real screenshot or photo, by absolute path. Use it to show a capture you took.
 Fixed blocks, cheaper, when a plain chart or table is all it needs: kpi{items[{label,value,delta?,icon?,trend?,tone?}]}, bars{items[{label,value,tone?}]}, line{labels[],series[{name,values[]}]}, table{columns[],rows[][]}, progress{items[{label,value,max?}]}, flow{nodes[{id,label,icon?}],edges[[from,to,label?]]}, text{md}, donut{center?,items[{label,value,tone?}]}, gbars{stacked?,labels[],series[]}, gantt{items[{label,from,to,tone?}]}, heatmap{rows[],cols[],values[][]}, compare{items[{title,points[],tone?,icon?}]}, board{columns[{title,tone?,items[{title,note?,tone?}]}]}, radar{axes[],max?,series[]}, funnel{items[{label,value}]}, waterfall{items[{label,value,total?}]}, gauge{items[{label,value,max?,unit?,lowerIsBetter?}]}, mermaid{code}; all take title?. icon? is a logo name or a Lucide icon: ${Object.keys(ICONS).join(' ')}.
 Blocks can be mixed; never show the same figures twice. Write in the user's language and set lang (es|en). tone = ok|warn|bad.`
 
@@ -742,7 +745,17 @@ const isVisual = (tool: string) => /(^|__)show$/.test(tool) && tool.includes('vi
 // Terminal pictures: an SVG already turned into PNG (base64) and the cell size to fit it in.
 type Pics = { png: Map<string, string>; want?: { svg: string; px: number }[]; cell?: { width: number; height: number } }
 
-function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pics, height?: number) {
+// Cells for a picture of w x h: as wide as the panel while it stays within the window's height.
+function fitBox(w: number, h: number, room: number, height?: number, cell?: Pics['cell']) {
+  const cw = cell?.width || 9, ch = cell?.height || 18
+  const maxRows = Math.max(8, Math.min(255, (height ?? 60) - 6))
+  let cols = Math.max(10, Math.min(255, room))
+  let rows = Math.round((cols * cw * h) / w / ch)
+  if (rows > maxRows) { rows = maxRows; cols = Math.min(cols, Math.max(10, Math.round((rows * ch * w) / h / cw))) }
+  return { cols, rows: Math.max(2, rows), cw }
+}
+
+function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pics, height?: number, imgs?: Map<string, Img>) {
   const L = TEXT[v.lang === 'es' ? 'es' : 'en']
   locale = L.locale
   const ui = $.ui.resolve(e) as any
@@ -770,16 +783,12 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
     // As wide as the panel, as long as it stays within the window's height; drawn again on resize.
     const sw = Number(/<svg\b[^>]*?\swidth="([\d.]+)"/.exec(source)?.[1]) || 760
     const sh = Number(/<svg\b[^>]*?\sheight="([\d.]+)"/.exec(source)?.[1]) || 400
-    const cw = pics.cell?.width || 9, chh = pics.cell?.height || 18
-    const maxRows = Math.max(8, Math.min(255, (height ?? 60) - 6))
-    let cols = Math.max(10, Math.min(255, room))
-    let rows = Math.round((cols * cw * sh) / sw / chh)
-    if (rows > maxRows) { rows = maxRows; cols = Math.max(10, Math.round((rows * chh * sw) / sh / cw)) }
+    const { cols, rows, cw } = fitBox(sw, sh, room, height, pics.cell)
     // Pixels for that box, in steps of 400 so a resize does not convert again for every column.
     const px = Math.min(4000, Math.max(1200, Math.ceil((cols * cw) / 400) * 400))
     const png = pics.png.get(`${px}:${source}`)
     if (!png) { pics.want?.push({ svg: source, px }); return undefined }
-    return <ui.Image source={{ png }} columns={cols} rows={Math.max(2, rows)} alt={alt} />
+    return <ui.Image source={{ png }} columns={cols} rows={rows} alt={alt} />
   }
   const pictureOf = (source: string) => picture(source, L.diagram)
   const svg = (source: string, alt: string) =>
@@ -1039,6 +1048,21 @@ function view($: any, e: any, v: Visual, kp: string, columns?: number, pics?: Pi
           </Box>
         )
       }
+      case 'image': {
+        const path = String(b.path ?? ''), alt = b.alt ?? b.title ?? L.picture
+        const img = imgs?.get(path)
+        const ok = img && 'png' in img ? img : undefined
+        const box = ok && fitBox(ok.width, ok.height, room, height, pics?.cell)
+        // VS Code, the history pane and a session opened again have no picture: words and a button.
+        return (
+          <Box flexDirection="column">
+            {head(b.title)}
+            {ok && box ? <ui.Image source={{ png: ok.png }} columns={box.cols} rows={box.rows} alt={alt} /> : <Text dimColor>{alt}: {path}</Text>}
+            {img && 'error' in img ? <Text dimColor size="caption">({img.error})</Text> : null}
+            <ui.Button key={`${kp}zoom-${i}`} plain dimColor onPress={async () => { if (!(await openFile($, path))) $.ui.toast(L.noOpen) }}>{L.zoom}</ui.Button>
+          </Box>
+        )
+      }
       case 'text':
         return <ui.Markdown text={b.md} />
       default:
@@ -1085,6 +1109,8 @@ export async function loadLogos($: any, v: Visual): Promise<void> {
   }
 }
 
+// One tree carries 2 MiB of pictures: the files of a call share most of it, charts get what is left.
+const IMAGE_BYTES = 1.4 * 1024 * 1024
 const PNG_KEEP = 40
 // Homebrew's folders on PATH (a session started from an app may lack them), and a folder that always
 // exists as the working directory: a session whose folder was removed cannot start a process in it.
@@ -1162,7 +1188,7 @@ export const register: Register = on => {
             type: 'array',
             items: {
               type: 'object',
-              properties: { type: { enum: ['kpi', 'bars', 'line', 'table', 'progress', 'flow', 'text', 'donut', 'gbars', 'gantt', 'heatmap', 'compare', 'mermaid', 'board', 'radar', 'funnel', 'waterfall', 'gauge', 'svg'] } },
+              properties: { type: { enum: ['kpi', 'bars', 'line', 'table', 'progress', 'flow', 'text', 'donut', 'gbars', 'gantt', 'heatmap', 'compare', 'mermaid', 'board', 'radar', 'funnel', 'waterfall', 'gauge', 'svg', 'image'] } },
               required: ['type'],
             },
           },
@@ -1179,13 +1205,19 @@ export const register: Register = on => {
     return { text: '' }
   })
 
-  // The model only gets one word back: it already wrote the content.
+  // The model only gets one word back, or which files could not be shown: it already wrote the content.
   // A tool registered as MCP must return text, not an object.
   on('tool.run', { tool: 'mcp__visual__show' }, async ($, e) => {
     const input = e as unknown as Visual
     if (Array.isArray(input.blocks)) {
       const at = new Date().toTimeString().slice(0, 5)
       await update($, history, list => [...list, { at, input: { title: input.title, lang: input.lang, blocks: input.blocks } }].slice(-20))
+      const paths = [...new Set(input.blocks.flatMap(b => (b?.type === 'image' ? [String(b.path ?? '')] : [])))]
+      if (paths.length) {
+        const imgs = await loadImages($, String((e as any).tool_use_id), paths, IMAGE_BYTES)
+        const failed = [...imgs].flatMap(([p, img]) => ('error' in img ? [`${p} (${img.error})`] : []))
+        if (failed.length) return { result: `Shown, without these images: ${failed.join(', ')}` }
+      }
     }
     return { result: 'Shown.' }
   })
@@ -1214,7 +1246,8 @@ export const register: Register = on => {
     const v = e.props.input as Visual
     if (!v || !Array.isArray(v.blocks)) return next(e)
     await loadLogos($, v)
-    if (e.surface !== 'terminal') return view($, e, v, '', e.viewport?.columns)
+    const imgs = imagesOf(String(e.props.tool_use_id))
+    if (e.surface !== 'terminal') return view($, e, v, '', e.viewport?.columns, undefined, e.viewport?.rows, imgs)
     // Terminal: a first pass lists the SVGs, they are turned into PNG (cached), the second draws them.
     const cell = (await $.state.get({ plugin: 'engine', key: 'cellPixels' }))?.value as Pics['cell']
     const want: { svg: string; px: number }[] = []
@@ -1222,12 +1255,13 @@ export const register: Register = on => {
     const png = new Map<string, string>()
     // The engine refuses a whole tree whose pictures pass 2 MiB: keep under it, the rest as text.
     let budget = 1.9 * 1024 * 1024
+    for (const img of imgs?.values() ?? []) if ('png' in img) budget -= (img.png.length * 3) / 4
     for (const w of want) {
       const out = await toPng($, w.svg, w.px)
       const bytes = out ? (out.length * 3) / 4 : 0
       if (out && bytes <= budget) { png.set(`${w.px}:${w.svg}`, out); budget -= bytes }
     }
-    const tree = view($, e, v, '', e.viewport?.columns, png.size ? { png, cell } : undefined, e.viewport?.rows)
+    const tree = view($, e, v, '', e.viewport?.columns, png.size || imgs?.size ? { png, cell } : undefined, e.viewport?.rows, imgs)
     // A chart left as text says why, so a missing picture can be told from a missing rsvg-convert.
     if (png.size >= want.length || hasRsvg === false || !pngError) return tree
     const { Box, Text } = $.ui.resolve(e) as any
